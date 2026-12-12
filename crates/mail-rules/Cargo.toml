@@ -1,0 +1,14 @@
+[package]
+name = "mail-rules"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mail-core = { path = "../mail-core" }
+regex.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

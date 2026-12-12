@@ -1,0 +1,270 @@
+import { useEffect, useState } from "react";
+import {
+  Archive,
+  ChevronDown,
+  Clock,
+  Forward,
+  Mail,
+  MailOpen,
+  MessageSquare,
+  Paperclip,
+  Printer,
+  Reply,
+  ReplyAll,
+  Star,
+  Trash2,
+} from "lucide-react";
+import { useMailStore } from "../../store/useMailStore";
+import { tauriMailClient } from "../../providers/TauriMailClient";
+import { AppLogo } from "../../components/AppLogo";
+import { Tooltip } from "../../components/Tooltip";
+import { EmailBody } from "./EmailBody";
+import { AttachmentPreview } from "./AttachmentPreview";
+import type { AttachmentMeta, MessageSummary } from "../../types";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function ReadingPane() {
+  const {
+    activeMessage,
+    markRead,
+    toggleStar,
+    archiveMessages,
+    deleteMessages,
+    snoozeMessage,
+    openCompose,
+    openMessage,
+  } = useMailStore();
+
+  const [preview, setPreview] = useState<AttachmentMeta | null>(null);
+  const [thread, setThread] = useState<MessageSummary[]>([]);
+  const [showThread, setShowThread] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeMessage) {
+      setThread([]);
+      return;
+    }
+    tauriMailClient
+      .listThreadMessages(activeMessage.thread_id)
+      .then((msgs) => {
+        if (!cancelled) setThread(msgs);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMessage?.id, activeMessage?.thread_id]);
+
+  if (!activeMessage) {
+    return (
+      <main className="glass-panel h-full rounded-2xl flex flex-col items-center justify-center p-8 text-center">
+        <AppLogo size={52} />
+        <h2 className="mt-4 text-base font-semibold text-[var(--espresso)] tracking-tight">
+          VeloxMail
+        </h2>
+        <p className="mt-1 text-xs text-[var(--text-secondary)] max-w-xs leading-relaxed">
+          Select a conversation to read. Press <kbd className="px-1.5 py-0.5 rounded bg-[var(--sand)] text-[var(--espresso)]">Cmd+K</kbd> for Command Palette or <kbd className="px-1.5 py-0.5 rounded bg-[var(--sand)] text-[var(--espresso)]">c</kbd> to compose.
+        </p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="glass-panel h-full rounded-2xl flex flex-col overflow-hidden">
+      <div
+        key={activeMessage.id}
+        className="velox-mail-open flex flex-col flex-1 min-h-0"
+      >
+      {/* Header */}
+      <div className="p-5 border-b border-[var(--border-ring)] bg-[var(--bg-surface-strong)]/40">
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="text-lg font-semibold tracking-tight text-[var(--espresso)] leading-snug min-w-0 break-words">
+            {activeMessage.subject}
+          </h1>
+          <div className="flex flex-wrap items-center justify-end gap-1 shrink-0 max-w-[55%]">
+            <Tooltip label={activeMessage.is_starred ? "Remove star" : "Star"} side="top">
+              <button
+                onClick={() => toggleStar([activeMessage.id], !activeMessage.is_starred)}
+                aria-label="Toggle star"
+                className="p-2 rounded-xl hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+              >
+                <Star
+                  className={`w-4 h-4 ${
+                    activeMessage.is_starred ? "fill-[var(--accent)] text-[var(--accent)]" : ""
+                  }`}
+                />
+              </button>
+            </Tooltip>
+            <Tooltip label={activeMessage.is_read ? "Mark as unread" : "Mark as read"} side="top">
+              <button
+                onClick={() => markRead([activeMessage.id], !activeMessage.is_read)}
+                aria-label="Toggle read"
+                className="p-2 rounded-xl hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+              >
+                {activeMessage.is_read ? <Mail className="w-4 h-4" /> : <MailOpen className="w-4 h-4" />}
+              </button>
+            </Tooltip>
+            <Tooltip label="Snooze until tomorrow" side="top">
+              <button
+                onClick={() =>
+                  snoozeMessage(
+                    activeMessage.id,
+                    Math.floor(Date.now() / 1000) + 3600 * 24,
+                    "Tomorrow morning"
+                  )
+                }
+                aria-label="Snooze"
+                className="p-2 rounded-xl hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+              >
+                <Clock className="w-4 h-4" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Archive" side="top">
+              <button
+                onClick={() => archiveMessages([activeMessage.id])}
+                aria-label="Archive"
+                className="p-2 rounded-xl hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+              >
+                <Archive className="w-4 h-4" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Print" side="top">
+              <button
+                onClick={() => window.print()}
+                aria-label="Print"
+                className="p-2 rounded-xl hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+              >
+                <Printer className="w-4 h-4" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Delete" side="top">
+              <button
+                onClick={() => deleteMessages([activeMessage.id])}
+                aria-label="Delete"
+                className="p-2 rounded-xl hover:bg-[var(--bg-hover)] text-[var(--danger)]"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </Tooltip>
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+          <div>
+            <span className="font-semibold text-[var(--espresso)]">
+              {activeMessage.from_name}
+            </span>{" "}
+            &lt;{activeMessage.from_addr}&gt;
+            <span className="mx-1.5">→</span>
+            <span>{activeMessage.to_addrs.join(", ")}</span>
+          </div>
+          <span>
+            {new Date(activeMessage.date_ts * 1000).toLocaleString()}
+          </span>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => openCompose({ replyTo: activeMessage })}
+            className="px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--espresso)] flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
+          >
+            <Reply className="w-3.5 h-3.5" /> Reply
+          </button>
+          <button
+            onClick={() => openCompose({ replyTo: activeMessage, replyAll: true })}
+            className="px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--espresso)] flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
+          >
+            <ReplyAll className="w-3.5 h-3.5" /> Reply All
+          </button>
+          <button
+            onClick={() => openCompose({ forward: activeMessage })}
+            className="px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--espresso)] flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
+          >
+            <Forward className="w-3.5 h-3.5" /> Forward
+          </button>
+          {activeMessage.attachments.map((att) => (
+            <Tooltip key={att.id} label={`Preview ${att.filename}`} side="top">
+              <button
+                onClick={() => setPreview(att)}
+                className="px-2.5 py-1 rounded-xl text-xs bg-[var(--sand)] text-[var(--espresso)] flex items-center gap-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Paperclip className="w-3 h-3" /> {att.filename} ({formatBytes(att.size_bytes)})
+              </button>
+            </Tooltip>
+          ))}
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="flex-1 overflow-hidden p-6">
+        {activeMessage.body_html ? (
+          <EmailBody html={activeMessage.body_html} messageId={activeMessage.id} />
+        ) : (
+          <div className="h-full overflow-y-auto">
+            <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-[var(--text-primary)]">
+              {activeMessage.body_text}
+            </pre>
+          </div>
+        )}
+      </div>
+
+      {thread.length > 1 && (
+        <div className="border-t border-[var(--border-ring)] bg-[var(--bg-surface-strong)]/40">
+          <button
+            onClick={() => setShowThread((v) => !v)}
+            className="w-full flex items-center justify-between px-5 py-2.5 text-[11.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors"
+          >
+            <span className="flex items-center gap-2 font-medium text-[var(--espresso)]">
+              <MessageSquare className="w-3.5 h-3.5" />
+              Conversation · {thread.length} messages
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform ${showThread ? "" : "-rotate-90"}`}
+            />
+          </button>
+          {showThread && (
+            <div className="max-h-56 overflow-y-auto px-3 pb-3 flex flex-col gap-1">
+              {thread.map((t) => {
+                const isCurrent = t.id === activeMessage.id;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => openMessage(t.id)}
+                    className={`text-left rounded-lg px-3 py-2 transition-colors ${
+                      isCurrent
+                        ? "bg-[var(--bg-selected)]"
+                        : "hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[var(--espresso)] truncate">
+                        {t.from_name || t.from_addr}
+                      </span>
+                      <span className="text-[10px] text-[var(--text-muted)] shrink-0">
+                        {new Date(t.date_ts * 1000).toLocaleString(undefined, {
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                      {t.subject}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+      </div>
+      {preview && <AttachmentPreview attachment={preview} onClose={() => setPreview(null)} />}
+    </main>
+  );
+}

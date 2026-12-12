@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>VeloxMail — Paper &amp; Coffee</title>
+    <style>
+      html, body { background: #FBF8F4; }
+      html.dark, html.dark body { background: #1F1915; }
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #FBF8F4;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      }
+      html.dark #boot-splash { background: #1F1915; }
+      #boot-splash .b-logo { animation: b-breathe 2.6s ease-in-out infinite; }
+      #boot-splash .b-title {
+        font-size: 20px; font-weight: 600; letter-spacing: -0.02em;
+        color: #5A4636;
+      }
+      html.dark #boot-splash .b-title { color: #F3EAE1; }
+      #boot-splash .b-sub { font-size: 12px; color: #7A6858; }
+      html.dark #boot-splash .b-sub { color: #B9A798; }
+      #boot-splash .b-dots { display: flex; gap: 6px; margin-top: 8px; }
+      #boot-splash .b-dots span {
+        width: 6px; height: 6px; border-radius: 999px; background: #A47C5B;
+        animation: b-dot 1.15s ease-in-out infinite;
+      }
+      #boot-splash .b-dots span:nth-child(2) { animation-delay: .18s; }
+      #boot-splash .b-dots span:nth-child(3) { animation-delay: .36s; }
+      @keyframes b-breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+      @keyframes b-dot { 0%,100% { opacity: .25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-splash .b-logo, #boot-splash .b-dots span { animation: none; }
+      }
+    </style>
+    <script>
+      try {
+        if (localStorage.getItem("velox_theme") === "dark") {
+          document.documentElement.classList.add("dark");
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root">
+      <div id="boot-splash">
+        <div class="b-logo">
+          <svg width="80" height="80" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#EADFD3" />
+                <stop offset="52%" stop-color="#A47C5B" />
+                <stop offset="100%" stop-color="#5A4636" />
+              </linearGradient>
+              <linearGradient id="glass" x1="14" y1="18" x2="50" y2="48" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92" />
+                <stop offset="100%" stop-color="#FBF8F4" stop-opacity="0.65" />
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" />
+            <rect x="2.5" y="2.5" width="59" height="59" rx="15.5" stroke="#FFFFFF" stroke-opacity="0.45" />
+            <rect x="13" y="19" width="38" height="26" rx="6" fill="url(#glass)" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="1.2" />
+            <path d="M15 22l15.4 11.2a2.8 2.8 0 0 0 3.2 0L49 22" stroke="#5A4636" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="b-title">VeloxMail</div>
+        <div class="b-sub">Paper &amp; Coffee — settling your inbox</div>
+        <div class="b-dots"><span></span><span></span><span></span></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

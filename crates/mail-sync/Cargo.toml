@@ -1,0 +1,21 @@
+[package]
+name = "mail-sync"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mail-core = { path = "../mail-core" }
+mail-rules = { path = "../mail-rules" }
+mail-ws = { path = "../mail-ws" }
+mail-agent-api = { path = "../mail-agent-api" }
+tokio.workspace = true
+tokio-rustls.workspace = true
+rustls-pki-types.workspace = true
+webpki-roots.workspace = true
+async-imap.workspace = true
+futures-util.workspace = true
+mail-parser.workspace = true
+lettre.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+tracing.workspace = true
