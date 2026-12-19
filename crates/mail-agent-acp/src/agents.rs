@@ -58,7 +58,10 @@ const BUILTINS: &[Builtin] = &[
         description: "Claude Code via the official ACP adapter.",
         bin: "claude-agent-acp",
         args: &[],
-        npm_packages: &["@agentclientprotocol/claude-agent-acp"],
+        npm_packages: &[
+            "@agentclientprotocol/claude-agent-acp",
+            "@anthropic-ai/claude-code",
+        ],
         install_url: "https://docs.anthropic.com/en/docs/claude-code",
     },
     Builtin {
@@ -67,7 +70,7 @@ const BUILTINS: &[Builtin] = &[
         description: "OpenAI Codex via the official ACP adapter.",
         bin: "codex-acp",
         args: &[],
-        npm_packages: &["@agentclientprotocol/codex-acp"],
+        npm_packages: &["@agentclientprotocol/codex-acp", "@openai/codex"],
         install_url: "https://github.com/openai/codex",
     },
     Builtin {
