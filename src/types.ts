@@ -309,3 +309,10 @@ export interface AgentAuditEntry {
   approved_by: string;
   created_at: number;
 }
+
+export interface AgentActivityItem {
+  messageId: string;
+  accountId: string;
+  summary: string;
+  ts: number;
+}

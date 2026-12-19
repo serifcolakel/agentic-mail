@@ -100,7 +100,7 @@ Frontend tests use Vitest + Testing Library with jsdom (`vitest.config.ts`, setu
 - `AcpAutoReplyHarness` replaces Noop when an agent is enabled; incoming mail → prompt/context → reviewable draft or opt-in send.
 - Every mutating tool call and permission decision is audited in SQLite (`agent_audit_log`).
 - Frontend: agent chat panel, permission cards, draft review in reading pane, Settings → Agents, activity feed (`MailEvent::AgentEvent`).
-- Full details: issue #1 plan comment and skill `veloxmail-acp-integration`.
+- Full details: issue #1 plan comment, skill `veloxmail-acp-integration`, and `docs/ACP.md` (architecture, tools, permissions, audit, auto-reply, security notes, manual E2E checklist).
 
 ## Guardrails
 

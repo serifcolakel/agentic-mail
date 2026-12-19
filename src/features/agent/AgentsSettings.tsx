@@ -131,6 +131,7 @@ function AgentCard({ agent }: { agent: AgentInfo }) {
 export function AgentsSettings() {
   const { agents, loadingAgents, agentsError, loadAgents } = useAgentStore();
   const [audit, setAudit] = useState<AgentAuditEntry[]>([]);
+  const agentActivity = useMailStore((s) => s.agentActivity);
 
   const refreshAudit = () => {
     tauriMailClient
@@ -188,6 +189,26 @@ export function AgentsSettings() {
           <AgentCard key={agent.id} agent={agent} />
         ))}
       </div>
+
+      {agentActivity.length > 0 && (
+        <div className="rounded-2xl p-3.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] flex flex-col gap-2">
+          <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+            Agent activity feed
+          </span>
+          {agentActivity.map((item, idx) => (
+            <div
+              key={`${item.messageId}-${item.ts}-${idx}`}
+              className="text-[10.5px] text-[var(--text-secondary)] flex items-center gap-2 border-t border-[var(--border-ring)] pt-1.5"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0" />
+              <span className="flex-1 min-w-0">{item.summary}</span>
+              <span className="text-[9.5px] text-[var(--text-muted)]">
+                {new Date(item.ts * 1000).toLocaleTimeString()}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {audit.length > 0 && (
         <div className="rounded-2xl p-3.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] flex flex-col gap-2">

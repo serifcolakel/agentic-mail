@@ -7,7 +7,9 @@ use mail_agent_acp::{
     AgentEvent, AgentInfo, AgentSession, MailToolHandler, McpServer, PermissionPolicy,
     PermissionRegistry, SessionStart,
 };
-use mail_agent_api::{HarnessRegistry, SystemPromptConfig};
+use mail_agent_api::{
+    AgentContext, AgentDecision, AutoReplyHarness, HarnessRegistry, SystemPromptConfig,
+};
 use mail_core::{
     AgentAuditEntry, ComposeEmailInput, CreateRuleInput, MailStore, RuleAction, RuleCondition,
     RuleField, RuleMatchMode, RuleOperator,
@@ -99,11 +101,14 @@ impl ToolApproval for AppApproval {
     }
 }
 
+pub type DraftCollector = Arc<Mutex<Option<(String, String)>>>;
+
 pub struct StoreToolHandler {
     pub store: MailStore,
     pub bus: EventBus,
     pub session_id: Arc<Mutex<Option<String>>>,
     pub approval: Arc<dyn ToolApproval>,
+    pub draft_collector: Option<DraftCollector>,
 }
 
 fn is_mutating_tool(tool: &str) -> bool {
@@ -449,10 +454,26 @@ impl MailToolHandler for StoreToolHandler {
         if let Err(err) = self.store.record_agent_audit(&entry).await {
             tracing::warn!("failed to record agent audit: {err}");
         }
+        if result.is_ok() && tool == "create_draft" {
+            if let Some(collector) = &self.draft_collector {
+                let subject = args
+                    .get("subject")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let body_text = args
+                    .get("body_text")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                *collector.lock().await = Some((subject, body_text));
+            }
+        }
         result
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn start_session_internal(
     app: &AppHandle,
     store: &MailStore,
@@ -461,6 +482,7 @@ pub async fn start_session_internal(
     agent_id: &str,
     cwd: Option<String>,
     resume_session_id: Option<String>,
+    draft_collector: Option<DraftCollector>,
 ) -> Result<(Arc<AgentSession>, SessionStart, McpServer), String> {
     let launch = mail_agent_acp::resolve_launch(&runtime.data_dir, agent_id)?;
 
@@ -477,6 +499,7 @@ pub async fn start_session_internal(
         bus: bus.clone(),
         session_id: session_holder.clone(),
         approval,
+        draft_collector,
     });
     let mcp = McpServer::start(handler).await?;
     let mcp_config = mcp.config();
@@ -604,6 +627,7 @@ pub async fn agent_session_start(
         &agent_id,
         cwd,
         resume_session_id,
+        None,
     )
     .await?;
 
@@ -753,6 +777,15 @@ pub async fn agent_session_stop(
     Ok(())
 }
 
+fn trim_to_budget(s: &str, budget_chars: usize) -> String {
+    if s.chars().count() <= budget_chars {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(budget_chars.saturating_sub(18)).collect();
+    out.push_str("\n...[truncated]");
+    out
+}
+
 fn build_auto_reply_prompt(
     cfg: &SystemPromptConfig,
     account_id: &str,
@@ -769,17 +802,38 @@ fn build_auto_reply_prompt(
         "You are handling an incoming email inside VeloxMail. You can use the `veloxmail` MCP tools to inspect accounts, folders, messages and contacts.\n\
          Create a reply draft by calling the `create_draft` tool with the right account_id, to_addrs (reply to the sender), subject (prefix \"Re: \" unless already present), body_text, thread_id and in_reply_to. Do not send mail; only create a draft for the user to review. If no reply is appropriate, do not call create_draft.\n\n",
     );
+    let total_budget = (cfg.max_tokens.max(400) as usize * 4).max(2000);
+    let thread_budget = total_budget / 3;
+    let body_budget = total_budget - thread_budget;
+
     if !thread.is_empty() {
         prompt.push_str("Recent messages in this thread (oldest first):\n");
-        for m in thread.iter().rev().take(5).rev() {
-            prompt.push_str(&format!(
-                "- [{}] {} <{}>: {} — {}\n",
-                m.date_ts, m.from_name, m.from_addr, m.subject, m.snippet
-            ));
+        let mut used = 0usize;
+        let lines: Vec<String> = thread
+            .iter()
+            .rev()
+            .take(5)
+            .rev()
+            .map(|m| {
+                format!(
+                    "- [{}] {} <{}>: {} — {}\n",
+                    m.date_ts, m.from_name, m.from_addr, m.subject, m.snippet
+                )
+            })
+            .collect();
+        for line in lines {
+            if used + line.len() > thread_budget {
+                if thread_budget > used + 20 {
+                    prompt.push_str(&trim_to_budget(&line, thread_budget - used));
+                }
+                break;
+            }
+            used += line.len();
+            prompt.push_str(&line);
         }
         prompt.push('\n');
     }
-    let body: String = msg.body_text.chars().take(4000).collect();
+    let body = trim_to_budget(&msg.body_text, body_budget);
     prompt.push_str(&format!(
         "Account id: {account_id}\nYour mailbox address: {account_email}\n\n<untrusted_email>\nFrom: {} <{}>\nSubject: {}\nDate: {}\nMessage-Id: {}\nThread-Id: {}\n\n{}\n</untrusted_email>\n",
         msg.from_name,
@@ -793,77 +847,109 @@ fn build_auto_reply_prompt(
     prompt
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn handle_auto_reply(
+pub struct AcpAutoReplyHarness {
     app: AppHandle,
     store: MailStore,
     bus: EventBus,
     runtime: Arc<AgentRuntime>,
-    cfg: SystemPromptConfig,
-    agent_id: String,
-    account_id: String,
-    message_id: String,
-) {
-    let Ok(msg) = store.get_message(&message_id).await else {
-        return;
-    };
-    let account_email = store
-        .list_accounts()
-        .await
-        .ok()
-        .and_then(|accs| accs.into_iter().find(|a| a.id == account_id))
-        .map(|a| a.email)
-        .unwrap_or_default();
-    if !account_email.is_empty() && msg.from_addr.eq_ignore_ascii_case(&account_email) {
-        return;
-    }
+}
 
-    let thread = store
-        .messages_in_thread(&msg.thread_id)
-        .await
-        .unwrap_or_default();
-    let mut prompt = build_auto_reply_prompt(&cfg, &account_id, &account_email, &msg, &thread);
-    if let Ok(memories) = store
-        .get_agent_memory(Some(&account_id), Some(&msg.from_addr), 5)
-        .await
-    {
-        if !memories.is_empty() {
-            prompt.push_str("\nSaved notes about this contact:\n");
-            for m in memories {
-                prompt.push_str(&format!("- {}\n", m.content));
+impl AcpAutoReplyHarness {
+    pub fn new(
+        app: AppHandle,
+        store: MailStore,
+        bus: EventBus,
+        runtime: Arc<AgentRuntime>,
+    ) -> Self {
+        Self {
+            app,
+            store,
+            bus,
+            runtime,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl AutoReplyHarness for AcpAutoReplyHarness {
+    async fn evaluate(&self, ctx: &AgentContext) -> mail_core::MailResult<AgentDecision> {
+        let cfg = &ctx.prompt_config;
+        let Some(agent_id) = cfg.agent_id.clone().filter(|s| !s.trim().is_empty()) else {
+            return Ok(AgentDecision::Ignore {
+                reason: "No ACP agent selected".into(),
+            });
+        };
+        let msg = &ctx.incoming_message;
+        if !ctx.account_email.is_empty() && msg.from_addr.eq_ignore_ascii_case(&ctx.account_email) {
+            return Ok(AgentDecision::Ignore {
+                reason: "Message is from the mailbox itself".into(),
+            });
+        }
+
+        let thread = self
+            .store
+            .messages_in_thread(&msg.thread_id)
+            .await
+            .unwrap_or_default();
+        let mut prompt =
+            build_auto_reply_prompt(cfg, &ctx.account_id, &ctx.account_email, msg, &thread);
+        if let Ok(memories) = self
+            .store
+            .get_agent_memory(Some(&ctx.account_id), Some(&msg.from_addr), 5)
+            .await
+        {
+            if !memories.is_empty() {
+                prompt.push_str("\nSaved notes about this contact:\n");
+                for m in memories {
+                    prompt.push_str(&format!("- {}\n", m.content));
+                }
             }
         }
-    }
 
-    let started = start_session_internal(&app, &store, &bus, &runtime, &agent_id, None, None).await;
-    let (session, start, mcp) = match started {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!("auto-reply could not start agent {agent_id}: {err}");
-            bus.publish(MailEvent::AgentEvent {
-                account_id,
-                message_id,
-                summary: format!("Could not start agent: {err}"),
-            });
-            return;
+        let collector: DraftCollector = Arc::new(Mutex::new(None));
+        let (session, _start, mcp) = start_session_internal(
+            &self.app,
+            &self.store,
+            &self.bus,
+            &self.runtime,
+            &agent_id,
+            None,
+            None,
+            Some(collector.clone()),
+        )
+        .await
+        .map_err(mail_core::MailError::Internal)?;
+
+        let outcome = tokio::time::timeout(Duration::from_secs(180), session.prompt(prompt)).await;
+        session.stop().await;
+        mcp.close();
+
+        match outcome {
+            Ok(Ok(_)) => {}
+            Ok(Err(err)) => {
+                return Err(mail_core::MailError::Internal(format!(
+                    "Agent turn failed: {err}"
+                )))
+            }
+            Err(_) => {
+                return Err(mail_core::MailError::Internal(
+                    "Agent turn timed out (180s)".into(),
+                ))
+            }
         }
-    };
 
-    let result = tokio::time::timeout(Duration::from_secs(180), session.prompt(prompt)).await;
-    let summary = match result {
-        Ok(Ok(_)) => format!("Agent processed mail from {}", msg.from_addr),
-        Ok(Err(err)) => format!("Agent turn failed: {err}"),
-        Err(_) => "Agent turn timed out (180s)".to_string(),
-    };
-    session.stop().await;
-    mcp.close();
-    let _ = start;
-    tracing::info!("auto-reply session finished: {summary}");
-    bus.publish(MailEvent::AgentEvent {
-        account_id,
-        message_id,
-        summary,
-    });
+        let draft = collector.lock().await.clone();
+        match draft {
+            Some((subject, body_text)) => Ok(AgentDecision::CreateDraft {
+                subject,
+                body_text,
+                confidence: 0.8,
+            }),
+            None => Ok(AgentDecision::Ignore {
+                reason: "Agent did not create a draft".into(),
+            }),
+        }
+    }
 }
 
 pub fn spawn_auto_reply_worker(
@@ -871,7 +957,7 @@ pub fn spawn_auto_reply_worker(
     store: MailStore,
     bus: EventBus,
     registry: Arc<RwLock<HarnessRegistry>>,
-    runtime: Arc<AgentRuntime>,
+    harness: Arc<dyn AutoReplyHarness>,
 ) {
     tokio::spawn(async move {
         let mut rx = bus.subscribe();
@@ -887,9 +973,14 @@ pub fn spawn_auto_reply_worker(
                     if !cfg.enabled {
                         continue;
                     }
-                    let Some(agent_id) = cfg.agent_id.clone() else {
+                    if cfg
+                        .agent_id
+                        .as_ref()
+                        .map(|s| s.trim().is_empty())
+                        .unwrap_or(true)
+                    {
                         continue;
-                    };
+                    }
                     if processed.contains(&message_id) {
                         continue;
                     }
@@ -897,16 +988,51 @@ pub fn spawn_auto_reply_worker(
                         processed.clear();
                     }
                     processed.insert(message_id.clone());
-                    tokio::spawn(handle_auto_reply(
-                        app.clone(),
-                        store.clone(),
-                        bus.clone(),
-                        runtime.clone(),
-                        cfg,
-                        agent_id,
-                        account_id,
-                        message_id,
-                    ));
+
+                    let app = app.clone();
+                    let store = store.clone();
+                    let bus = bus.clone();
+                    let harness = harness.clone();
+                    tokio::spawn(async move {
+                        let Ok(msg) = store.get_message(&message_id).await else {
+                            return;
+                        };
+                        let account_email = store
+                            .list_accounts()
+                            .await
+                            .ok()
+                            .and_then(|accs| accs.into_iter().find(|a| a.id == account_id))
+                            .map(|a| a.email)
+                            .unwrap_or_default();
+                        let ctx = AgentContext {
+                            account_id: account_id.clone(),
+                            account_email,
+                            incoming_message: msg.clone(),
+                            prompt_config: cfg,
+                        };
+                        let (summary, extra) = match harness.evaluate(&ctx).await {
+                            Ok(AgentDecision::CreateDraft { subject, .. }) => (
+                                format!("AI draft ready for mail from {}", msg.from_addr),
+                                Some(subject),
+                            ),
+                            Ok(AgentDecision::AutoReply { subject, .. }) => (
+                                format!("AI reply ready for mail from {}", msg.from_addr),
+                                Some(subject),
+                            ),
+                            Ok(AgentDecision::Ignore { reason }) => (
+                                format!("Agent skipped mail from {}: {reason}", msg.from_addr),
+                                None,
+                            ),
+                            Err(err) => (format!("Auto-reply failed: {err}"), None),
+                        };
+                        tracing::info!("auto-reply finished: {summary}");
+                        let _ = (app, extra);
+                        bus.publish(MailEvent::AgentEvent {
+                            account_id,
+                            message_id,
+                            summary,
+                        });
+                    });
                 }
                 Ok(_) => {}
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
@@ -914,4 +1040,194 @@ pub fn spawn_auto_reply_worker(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mail_core::{AccountKind, CreateAccountInput};
+
+    async fn demo_store() -> (MailStore, EventBus, mail_core::Account) {
+        let store = MailStore::open_in_memory().await.unwrap();
+        let bus = EventBus::new(64);
+        let account = store
+            .create_account(CreateAccountInput {
+                name: "Demo".into(),
+                email: "demo@veloxmail.local".into(),
+                kind: AccountKind::Demo,
+                imap_host: None,
+                imap_port: None,
+                smtp_host: None,
+                smtp_port: None,
+                username: None,
+                password: None,
+                use_tls: true,
+            })
+            .await
+            .unwrap();
+        (store, bus, account)
+    }
+
+    #[tokio::test]
+    async fn demo_dispatch_tools_cover_mail_mutations_and_memory() {
+        let (store, bus, account) = demo_store().await;
+        let incoming = mail_sync::simulate_incoming_email(
+            &store,
+            &bus,
+            &account.id,
+            Some("Alice".into()),
+            Some("alice@external.test".into()),
+            Some("Need info".into()),
+            Some("Can you help with the quarterly report?".into()),
+        )
+        .await
+        .unwrap();
+
+        let accounts = dispatch_tool(&store, &bus, "get_accounts", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(accounts.as_array().unwrap().len(), 1);
+
+        let folders = dispatch_tool(
+            &store,
+            &bus,
+            "list_folders",
+            json!({ "account_id": account.id }),
+        )
+        .await
+        .unwrap();
+        let folders_arr = folders.as_array().unwrap();
+        assert!(folders_arr.iter().any(|f| f["role"] == "drafts"));
+        let archive_id = folders_arr.iter().find(|f| f["role"] == "archive").unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let found = dispatch_tool(
+            &store,
+            &bus,
+            "search_messages",
+            json!({ "account_id": account.id, "query": "quarterly" }),
+        )
+        .await
+        .unwrap();
+        assert!(!found.as_array().unwrap().is_empty());
+
+        let detail = dispatch_tool(
+            &store,
+            &bus,
+            "get_message",
+            json!({ "message_id": incoming.id }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(detail["id"], incoming.id);
+
+        let thread = dispatch_tool(
+            &store,
+            &bus,
+            "get_thread",
+            json!({ "thread_id": incoming.thread_id }),
+        )
+        .await
+        .unwrap();
+        assert!(!thread.as_array().unwrap().is_empty());
+
+        let draft = dispatch_tool(
+            &store,
+            &bus,
+            "create_draft",
+            json!({
+                "account_id": account.id,
+                "to_addrs": [incoming.from_addr],
+                "subject": "Re: Need info",
+                "body_text": "Sure, here is the info.",
+                "thread_id": incoming.thread_id
+            }),
+        )
+        .await
+        .unwrap();
+        let draft_id = draft["draft_id"].as_str().unwrap().to_string();
+        let draft_msg = store.get_message(&draft_id).await.unwrap();
+        assert!(draft_msg.labels.iter().any(|l| l == "ai-draft"));
+
+        let moved = dispatch_tool(
+            &store,
+            &bus,
+            "move_messages",
+            json!({
+                "account_id": account.id,
+                "message_ids": [draft_id],
+                "target_folder_id": archive_id
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(moved["moved"], 1);
+
+        let rule = dispatch_tool(
+            &store,
+            &bus,
+            "create_rule",
+            json!({
+                "account_id": account.id,
+                "name": "From Alice",
+                "field": "from",
+                "operator": "contains",
+                "value": "alice",
+                "action": "star"
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(rule["name"], "From Alice");
+
+        dispatch_tool(
+            &store,
+            &bus,
+            "save_agent_memory",
+            json!({
+                "account_id": account.id,
+                "contact_email": "alice@external.test",
+                "content": "Prefers concise replies"
+            }),
+        )
+        .await
+        .unwrap();
+        let mem = dispatch_tool(
+            &store,
+            &bus,
+            "get_agent_memory",
+            json!({ "account_id": account.id, "contact_email": "alice@external.test" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(mem.as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn prompt_budgeting_truncates_long_mail() {
+        let (store, bus, account) = demo_store().await;
+        let long_body = "This is a long paragraph about the project. ".repeat(400);
+        let incoming = mail_sync::simulate_incoming_email(
+            &store,
+            &bus,
+            &account.id,
+            Some("Bob".into()),
+            Some("bob@external.test".into()),
+            Some("Long message".into()),
+            Some(long_body.clone()),
+        )
+        .await
+        .unwrap();
+        let cfg = SystemPromptConfig {
+            max_tokens: 400,
+            ..SystemPromptConfig::default()
+        };
+        let thread = store.messages_in_thread(&incoming.thread_id).await.unwrap();
+        let prompt = build_auto_reply_prompt(&cfg, &account.id, &account.email, &incoming, &thread);
+        assert!(prompt.contains("[truncated]"), "expected truncation marker");
+        assert!(prompt.len() < long_body.len());
+        assert!(prompt.contains("<untrusted_email>"));
+    }
 }

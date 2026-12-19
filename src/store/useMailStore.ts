@@ -4,6 +4,7 @@ import { applyPalette } from "../lib/palette";
 import { tauriMailClient } from "../providers/TauriMailClient";
 import type {
   Account,
+  AgentActivityItem,
   CreateScheduledInput,
   Folder,
   IntegrationItem,
@@ -67,6 +68,7 @@ interface MailStore {
   settingsModal: { open: boolean; tab: SettingsTab };
   commandPaletteOpen: boolean;
   agentConfig: SystemPromptConfig | null;
+  agentActivity: AgentActivityItem[];
   integrations: IntegrationItem[];
   signature: string;
   scheduledMessages: ScheduledMessage[];
@@ -241,6 +243,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
   settingsModal: { open: false, tab: "accounts" },
   commandPaletteOpen: false,
   agentConfig: null,
+  agentActivity: [],
   integrations: DEFAULT_INTEGRATIONS,
   signature: localStorage.getItem("velox_signature") ?? "",
   scheduledMessages: [],
@@ -340,6 +343,17 @@ export const useMailStore = create<MailStore>((set, get) => ({
                 await get().loadAccountData();
               } else if (event.type === "agent_event") {
                 toast.info(event.payload.summary, { duration: 7000 });
+                set((s) => ({
+                  agentActivity: [
+                    {
+                      messageId: event.payload.message_id,
+                      accountId: event.payload.account_id,
+                      summary: event.payload.summary,
+                      ts: Math.floor(Date.now() / 1000),
+                    },
+                    ...s.agentActivity,
+                  ].slice(0, 50),
+                }));
                 await get().loadAccountData();
               } else if (event.type === "scheduled_updated") {
                 if (get().scheduledModalOpen) await get().loadScheduled();

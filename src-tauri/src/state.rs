@@ -1,7 +1,6 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use mail_agent_api::{AutoReplyHarness, HarnessRegistry, NoopAutoReplyHarness, SystemPromptConfig};
+use mail_agent_api::{AutoReplyHarness, HarnessRegistry, SystemPromptConfig};
 use mail_core::MailStore;
 use mail_ws::EventBus;
 use tokio::sync::RwLock;
@@ -18,15 +17,21 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(store: MailStore, bus: EventBus, ws_url: String, data_dir: PathBuf) -> Self {
+    pub fn new(
+        store: MailStore,
+        bus: EventBus,
+        ws_url: String,
+        agent: Arc<AgentRuntime>,
+        auto_reply_harness: Arc<dyn AutoReplyHarness>,
+    ) -> Self {
         let registry = HarnessRegistry::new(SystemPromptConfig::default());
         Self {
             store,
             bus,
             ws_url,
             agent_registry: Arc::new(RwLock::new(registry)),
-            auto_reply_harness: Arc::new(NoopAutoReplyHarness),
-            agent: Arc::new(AgentRuntime::new(data_dir)),
+            auto_reply_harness,
+            agent,
         }
     }
 }
