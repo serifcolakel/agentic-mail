@@ -959,7 +959,7 @@ pub fn spawn_auto_reply_worker(
     registry: Arc<RwLock<HarnessRegistry>>,
     harness: Arc<dyn AutoReplyHarness>,
 ) {
-    tokio::spawn(async move {
+    tauri::async_runtime::spawn(async move {
         let mut rx = bus.subscribe();
         let mut processed: HashSet<String> = HashSet::new();
         loop {
