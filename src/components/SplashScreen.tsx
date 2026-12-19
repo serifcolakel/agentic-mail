@@ -1,5 +1,5 @@
-import { AppLogo } from "./AppLogo";
 import { useMailStore } from "../store/useMailStore";
+import { AppLogo } from "./AppLogo";
 
 function Blobs() {
   return (

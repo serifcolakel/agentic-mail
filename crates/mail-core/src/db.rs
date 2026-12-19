@@ -10,8 +10,8 @@ use crate::error::{MailError, MailResult};
 use crate::models::{
     Account, AccountKind, AttachmentMeta, ComposeAttachment, Contact, CreateAccountInput,
     CreateRuleInput, CreateScheduledInput, Folder, FolderRole, MailRule, MessageDetail,
-    MessageSummary, NewMessageRecord, RuleAction, RuleCondition, RuleMatchMode, ScheduledAttachmentMeta,
-    ScheduledMessage, StorageStats, UpdateScheduledInput,
+    MessageSummary, NewMessageRecord, RuleAction, RuleCondition, RuleMatchMode,
+    ScheduledAttachmentMeta, ScheduledMessage, StorageStats, UpdateScheduledInput,
 };
 
 /// SQLite-backed mail repository tuned for minimal RAM footprint:
@@ -298,13 +298,12 @@ impl MailStore {
         ];
 
         for (name, remote_name, role, sort_order) in defaults {
-            let existing = sqlx::query(
-                "SELECT id FROM folders WHERE account_id = ? AND remote_name = ?",
-            )
-            .bind(account_id)
-            .bind(remote_name)
-            .fetch_optional(&self.pool)
-            .await?;
+            let existing =
+                sqlx::query("SELECT id FROM folders WHERE account_id = ? AND remote_name = ?")
+                    .bind(account_id)
+                    .bind(remote_name)
+                    .fetch_optional(&self.pool)
+                    .await?;
 
             if existing.is_none() {
                 sqlx::query(
@@ -362,7 +361,11 @@ impl MailStore {
             .collect())
     }
 
-    pub async fn get_folder_by_role(&self, account_id: &str, role: FolderRole) -> MailResult<Folder> {
+    pub async fn get_folder_by_role(
+        &self,
+        account_id: &str,
+        role: FolderRole,
+    ) -> MailResult<Folder> {
         let folders = self.list_folders(account_id).await?;
         folders
             .into_iter()
@@ -576,7 +579,9 @@ impl MailStore {
     ) -> MailResult<Vec<MessageSummary>> {
         let trimmed = query_text.trim();
         if trimmed.is_empty() {
-            return self.list_messages(account_id, None, false, false, limit, 0).await;
+            return self
+                .list_messages(account_id, None, false, false, limit, 0)
+                .await;
         }
 
         // Parse structured operators (from:, to:, subject:, in:, is:, has:,
@@ -651,8 +656,7 @@ impl MailStore {
                 .push_bind(format!("%{v}%"));
         }
         if let Some(v) = subject {
-            qb.push(" AND m.subject LIKE ")
-                .push_bind(format!("%{v}%"));
+            qb.push(" AND m.subject LIKE ").push_bind(format!("%{v}%"));
         }
         if let Some(v) = folder {
             qb.push(" AND m.folder_id IN (SELECT id FROM folders WHERE account_id = ")
@@ -901,10 +905,7 @@ impl MailStore {
             .collect())
     }
 
-    pub async fn due_scheduled(
-        &self,
-        now: i64,
-    ) -> MailResult<Vec<ScheduledMessage>> {
+    pub async fn due_scheduled(&self, now: i64) -> MailResult<Vec<ScheduledMessage>> {
         let rows = sqlx::query(
             "SELECT * FROM scheduled_messages
              WHERE status = 'pending' AND send_at <= ?
@@ -938,13 +939,15 @@ impl MailStore {
         &self,
         attachment_id: &str,
     ) -> MailResult<(String, String, Vec<u8>)> {
-        let row = sqlx::query(
-            "SELECT filename, content_type, data FROM attachments WHERE id = ?",
-        )
-        .bind(attachment_id)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok((row.get("filename"), row.get("content_type"), row.get("data")))
+        let row = sqlx::query("SELECT filename, content_type, data FROM attachments WHERE id = ?")
+            .bind(attachment_id)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok((
+            row.get("filename"),
+            row.get("content_type"),
+            row.get("data"),
+        ))
     }
 
     pub async fn storage_stats(&self) -> MailResult<StorageStats> {
@@ -1184,7 +1187,11 @@ impl MailStore {
         })
     }
 
-    pub async fn set_read_status(&self, message_ids: &[String], is_read: bool) -> MailResult<usize> {
+    pub async fn set_read_status(
+        &self,
+        message_ids: &[String],
+        is_read: bool,
+    ) -> MailResult<usize> {
         if message_ids.is_empty() {
             return Ok(0);
         }
@@ -1213,10 +1220,11 @@ impl MailStore {
     }
 
     pub async fn mark_folder_all_read(&self, folder_id: &str) -> MailResult<usize> {
-        let res = sqlx::query("UPDATE messages SET is_read = 1 WHERE folder_id = ? AND is_read = 0")
-            .bind(folder_id)
-            .execute(&self.pool)
-            .await?;
+        let res =
+            sqlx::query("UPDATE messages SET is_read = 1 WHERE folder_id = ? AND is_read = 0")
+                .bind(folder_id)
+                .execute(&self.pool)
+                .await?;
         Ok(res.rows_affected() as usize)
     }
 
@@ -1239,7 +1247,11 @@ impl MailStore {
         Ok(count)
     }
 
-    pub async fn move_messages(&self, message_ids: &[String], target_folder_id: &str) -> MailResult<usize> {
+    pub async fn move_messages(
+        &self,
+        message_ids: &[String],
+        target_folder_id: &str,
+    ) -> MailResult<usize> {
         if message_ids.is_empty() {
             return Ok(0);
         }
@@ -1257,11 +1269,17 @@ impl MailStore {
         Ok(count)
     }
 
-    pub async fn delete_messages(&self, account_id: &str, message_ids: &[String]) -> MailResult<usize> {
+    pub async fn delete_messages(
+        &self,
+        account_id: &str,
+        message_ids: &[String],
+    ) -> MailResult<usize> {
         if message_ids.is_empty() {
             return Ok(0);
         }
-        let trash = self.get_folder_by_role(account_id, FolderRole::Trash).await?;
+        let trash = self
+            .get_folder_by_role(account_id, FolderRole::Trash)
+            .await?;
         let mut tx = self.pool.begin().await?;
         let mut count = 0usize;
         for id in message_ids {
@@ -1483,10 +1501,7 @@ fn parse_date_to_ts(v: &str, end_of_day: bool) -> Option<i64> {
 }
 
 fn make_snippet(body: &str) -> String {
-    let clean: String = body
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let clean: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut chars = clean.chars();
     let snippet: String = chars.by_ref().take(140).collect();
     if chars.next().is_some() {
@@ -1522,7 +1537,10 @@ mod tests {
 
         let folders = store.list_folders(&account.id).await.unwrap();
         assert_eq!(folders.len(), 6);
-        let inbox = folders.iter().find(|f| f.role == FolderRole::Inbox).unwrap();
+        let inbox = folders
+            .iter()
+            .find(|f| f.role == FolderRole::Inbox)
+            .unwrap();
 
         let msg = store
             .insert_message(NewMessageRecord {
@@ -1557,11 +1575,17 @@ mod tests {
         assert!(!msg.is_read);
         assert!(msg.has_attachments);
 
-        let found = store.search_messages(&account.id, "FTS5", 20).await.unwrap();
+        let found = store
+            .search_messages(&account.id, "FTS5", 20)
+            .await
+            .unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, msg.id);
 
-        let updated = store.set_read_status(&[msg.id.clone()], true).await.unwrap();
+        let updated = store
+            .set_read_status(std::slice::from_ref(&msg.id), true)
+            .await
+            .unwrap();
         assert_eq!(updated, 1);
 
         let folders_after = store.list_folders(&account.id).await.unwrap();

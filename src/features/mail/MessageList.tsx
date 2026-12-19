@@ -1,5 +1,3 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   Archive,
@@ -20,10 +18,19 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useMailStore, type FilterTab } from "../../store/useMailStore";
-import { tauriMailClient } from "../../providers/TauriMailClient";
+import {
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { AppLogo } from "../../components/AppLogo";
 import { Tooltip } from "../../components/Tooltip";
+import { tauriMailClient } from "../../providers/TauriMailClient";
+import { type FilterTab, useMailStore } from "../../store/useMailStore";
 import type { Contact, MessageSummary } from "../../types";
 
 function formatShortTime(ts: number): string {
@@ -153,10 +160,7 @@ export function MessageList() {
     const q = m[2].trim().toLowerCase();
     if (q.length === 0) return [] as Contact[];
     return contacts
-      .filter(
-        (c) =>
-          c.email.toLowerCase().includes(q) || (c.name || "").toLowerCase().includes(q)
-      )
+      .filter((c) => c.email.toLowerCase().includes(q) || (c.name || "").toLowerCase().includes(q))
       .slice(0, 6);
   }, [searchQuery, searchFocused, contacts]);
 
@@ -167,7 +171,7 @@ export function MessageList() {
 
   const operatorChips = useMemo(
     () => searchQuery.split(/\s+/).filter((t) => t.includes(":")),
-    [searchQuery]
+    [searchQuery],
   );
 
   const removeSearchToken = (token: string) => {
@@ -470,7 +474,7 @@ export function MessageList() {
             )}
           </div>
 
-          <Tooltip label={isSyncing ? activeSync?.detail ?? "Syncing…" : "Sync now"}>
+          <Tooltip label={isSyncing ? (activeSync?.detail ?? "Syncing…") : "Sync now"}>
             <button
               onClick={handleSync}
               aria-label="Sync IMAP"
@@ -666,10 +670,10 @@ export function MessageList() {
                       isActive
                         ? "bg-[var(--bg-selected)] before:content-[''] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-9 before:w-1.5 before:rounded-r-full before:bg-gradient-to-b before:from-[var(--mocha)] before:to-[var(--accent-strong)] before:shadow-[0_0_10px_rgba(164,124,91,0.45)]"
                         : isSelected
-                        ? "bg-[var(--bg-selected)] ring-1 ring-inset ring-[var(--mocha)]/40 before:content-[''] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-7 before:w-1 before:rounded-r-full before:bg-[var(--accent)]/60"
-                        : !m.is_read
-                        ? "bg-[var(--bg-unread)] hover:bg-[var(--bg-hover)]"
-                        : "hover:bg-[var(--bg-hover)]"
+                          ? "bg-[var(--bg-selected)] ring-1 ring-inset ring-[var(--mocha)]/40 before:content-[''] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-7 before:w-1 before:rounded-r-full before:bg-[var(--accent)]/60"
+                          : !m.is_read
+                            ? "bg-[var(--bg-unread)] hover:bg-[var(--bg-hover)]"
+                            : "hover:bg-[var(--bg-hover)]"
                     }`}
                   >
                     {/* Avatar with selection check */}
@@ -759,7 +763,11 @@ export function MessageList() {
                           aria-label={m.is_read ? "Mark as unread" : "Mark as read"}
                           className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
                         >
-                          {m.is_read ? <Mail className="w-3 h-3" /> : <MailOpen className="w-3 h-3" />}
+                          {m.is_read ? (
+                            <Mail className="w-3 h-3" />
+                          ) : (
+                            <MailOpen className="w-3 h-3" />
+                          )}
                         </button>
                       </Tooltip>
                       <Tooltip label={m.is_starred ? "Remove star" : "Star"} side="top">
@@ -790,7 +798,7 @@ export function MessageList() {
                             snoozeMessage(
                               m.id,
                               Math.floor(Date.now() / 1000) + 3600 * 4,
-                              "Later today"
+                              "Later today",
                             )
                           }
                           aria-label="Snooze 4 hours"
@@ -944,42 +952,48 @@ export function MessageList() {
             onContextMenu={(e) => e.preventDefault()}
             className="fixed z-[9999] w-48 glass-modal rounded-xl p-1 shadow-xl text-xs"
           >
-          {contextTargets.length > 1 && (
-            <div className="px-2 py-1 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
-              {contextTargets.length} selected
-            </div>
-          )}
-          <button
-            onClick={() => runContextAction(() => markRead(contextTargets, !contextMenu.message.is_read))}
-            className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-          >
-            {contextMenu.message.is_read ? <Mail className="w-3.5 h-3.5" /> : <MailOpen className="w-3.5 h-3.5" />}
-            {contextMenu.message.is_read ? "Mark as unread" : "Mark as read"}
-          </button>
-          <button
-            onClick={() =>
-              runContextAction(() => toggleStar(contextTargets, !contextMenu.message.is_starred))
-            }
-            className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-          >
-            <Star className="w-3.5 h-3.5" />
-            {contextMenu.message.is_starred ? "Remove star" : "Star"}
-          </button>
-          <button
-            onClick={() => runContextAction(() => archiveMessages(contextTargets))}
-            className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-          >
-            <Archive className="w-3.5 h-3.5" /> Archive
-          </button>
-          <div className="my-1 h-px bg-[var(--border-ring)]" />
-          <button
-            onClick={() => runContextAction(() => deleteMessages(contextTargets))}
-            className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--danger)] hover:bg-[var(--bg-hover)]"
-          >
-            <Trash2 className="w-3.5 h-3.5" /> Delete
-          </button>
+            {contextTargets.length > 1 && (
+              <div className="px-2 py-1 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                {contextTargets.length} selected
+              </div>
+            )}
+            <button
+              onClick={() =>
+                runContextAction(() => markRead(contextTargets, !contextMenu.message.is_read))
+              }
+              className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              {contextMenu.message.is_read ? (
+                <Mail className="w-3.5 h-3.5" />
+              ) : (
+                <MailOpen className="w-3.5 h-3.5" />
+              )}
+              {contextMenu.message.is_read ? "Mark as unread" : "Mark as read"}
+            </button>
+            <button
+              onClick={() =>
+                runContextAction(() => toggleStar(contextTargets, !contextMenu.message.is_starred))
+              }
+              className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Star className="w-3.5 h-3.5" />
+              {contextMenu.message.is_starred ? "Remove star" : "Star"}
+            </button>
+            <button
+              onClick={() => runContextAction(() => archiveMessages(contextTargets))}
+              className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Archive className="w-3.5 h-3.5" /> Archive
+            </button>
+            <div className="my-1 h-px bg-[var(--border-ring)]" />
+            <button
+              onClick={() => runContextAction(() => deleteMessages(contextTargets))}
+              className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--danger)] hover:bg-[var(--bg-hover)]"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete
+            </button>
           </div>,
-          document.body
+          document.body,
         )}
     </section>
   );

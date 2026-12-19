@@ -20,11 +20,24 @@ Closes #<!-- issue number -->
 
 -
 
+## Screenshots / UI changes
+
+<!-- Attach before/after screenshots or recordings when UI changed; write "N/A" otherwise. -->
+
+## Breaking changes
+
+<!-- Describe breaking changes and migration steps, or write "None". -->
+
 ## How was it verified?
 
 <!-- Commands run and results. -->
 
+- [ ] `npm run lint`
+- [ ] `npm run format:check`
+- [ ] `npm run test:run`
 - [ ] `npm run build`
+- [ ] `cargo fmt --all -- --check`
+- [ ] `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] `cargo test --workspace`
 - [ ] Manual check (describe):
 

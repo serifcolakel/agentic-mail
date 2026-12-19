@@ -269,7 +269,11 @@ pub async fn simulate_incoming_email(
             date_ts: Utc::now().timestamp(),
             is_read: false,
             is_starred: false,
-            labels: if spam { vec!["junk".to_string()] } else { vec![] },
+            labels: if spam {
+                vec!["junk".to_string()]
+            } else {
+                vec![]
+            },
             attachments: vec![],
         })
         .await?;

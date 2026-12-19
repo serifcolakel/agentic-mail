@@ -1,9 +1,9 @@
+import { Download, FileText, Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, FileText, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
-import { tauriMailClient } from "../../providers/TauriMailClient";
 import { Tooltip } from "../../components/Tooltip";
+import { tauriMailClient } from "../../providers/TauriMailClient";
 import type { AttachmentMeta } from "../../types";
 
 function formatBytes(bytes: number): string {
@@ -132,7 +132,9 @@ export function AttachmentPreview({
             <div className="h-full flex flex-col items-center justify-center text-center p-6 text-[var(--text-secondary)]">
               <FileText className="w-8 h-8 mb-2 opacity-40" />
               <p className="text-xs font-medium text-[var(--espresso)]">Preview unavailable</p>
-              <p className="text-[11px] text-[var(--text-muted)] mt-1 max-w-xs break-words">{error}</p>
+              <p className="text-[11px] text-[var(--text-muted)] mt-1 max-w-xs break-words">
+                {error}
+              </p>
             </div>
           ) : isImage && url ? (
             <div className="h-full flex items-center justify-center p-4 overflow-auto">
@@ -166,6 +168,6 @@ export function AttachmentPreview({
         </div>
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }

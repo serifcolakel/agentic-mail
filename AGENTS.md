@@ -45,13 +45,18 @@ scripts/           Git hook validators and install scripts
 npm install
 npm run tauri dev      # full desktop app
 npm run dev            # Vite dev server only
+npm run lint           # Biome lint
+npm run format:check   # Biome format check (npm run format to fix)
+npm run test:run       # Vitest (frontend unit/component tests)
 npm run build          # tsc + vite build (required before PR)
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
 cargo check --workspace
 cargo test --workspace
 npm run hooks:install  # one-time per clone: sets core.hooksPath=.githooks
 ```
 
-There is no test harness for the frontend yet; verify with `npm run build` and manual checks. Rust tests live alongside crates and in `src-tauri` where added; use mock fixtures for external agents/services.
+Frontend tests use Vitest + Testing Library with jsdom (`vitest.config.ts`, setup in `src/test/setup.ts`). Rust tests live alongside crates and in `src-tauri` where added; use mock fixtures for external agents/services.
 
 ## Git rules (enforced by hooks)
 
@@ -74,7 +79,7 @@ There is no test harness for the frontend yet; verify with `npm run build` and m
    - `security-review` — security/privacy checklist
 2. **Issue first.** Use `.github/ISSUE_TEMPLATE/`; non-trivial work gets a technical plan posted on the issue before implementation.
 3. **Branch** with the required format, implement in small slices, verify, then open a PR using the template (`Closes #N`).
-4. **Verify before claiming done:** run `npm run build` and `cargo test --workspace` (or `cargo check --workspace` when tests are unavailable) and report exact results.
+4. **Verify before claiming done:** run `npm run lint`, `npm run format:check`, `npm run test:run`, `npm run build`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`; report exact results.
 
 ## Key code facts
 

@@ -1,16 +1,16 @@
-import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Group, Panel, Separator, usePanelRef, useDefaultLayout } from "react-resizable-panels";
+import { useEffect } from "react";
+import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { Toaster } from "sonner";
-import { useMailStore } from "./store/useMailStore";
-import { Sidebar } from "./features/mail/Sidebar";
-import { MessageList } from "./features/mail/MessageList";
-import { ReadingPane } from "./features/mail/ReadingPane";
-import { ComposeModal } from "./features/compose/ComposeModal";
-import { SettingsDialog } from "./features/integrations/SettingsDialog";
-import { ScheduledModal } from "./features/compose/ScheduledModal";
 import { CommandPalette } from "./components/CommandPalette";
 import { SplashScreen, WelcomeScreen } from "./components/SplashScreen";
+import { ComposeModal } from "./features/compose/ComposeModal";
+import { ScheduledModal } from "./features/compose/ScheduledModal";
+import { SettingsDialog } from "./features/integrations/SettingsDialog";
+import { MessageList } from "./features/mail/MessageList";
+import { ReadingPane } from "./features/mail/ReadingPane";
+import { Sidebar } from "./features/mail/Sidebar";
+import { useMailStore } from "./store/useMailStore";
 
 export function App() {
   const init = useMailStore((s) => s.init);
@@ -139,10 +139,10 @@ export function App() {
         </Group>
       </div>
 
-          <ComposeModal />
-          <ScheduledModal />
-          <SettingsDialog />
-          <CommandPalette />
+      <ComposeModal />
+      <ScheduledModal />
+      <SettingsDialog />
+      <CommandPalette />
       <Toaster position="bottom-right" richColors />
     </div>
   );

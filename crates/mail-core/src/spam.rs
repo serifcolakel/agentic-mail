@@ -60,7 +60,10 @@ fn looks_random_local_part(addr: &str) -> bool {
     let letters = local.chars().filter(|c| c.is_ascii_alphabetic()).count();
     let ratio_digits = digits as f32 / local.len() as f32;
     // long, mostly-random local parts are a common bulk-mail signal
-    ratio_digits > 0.4 || (letters > 0 && digits > 0 && local.chars().filter(|c| c.is_ascii_uppercase()).count() >= 4)
+    ratio_digits > 0.4
+        || (letters > 0
+            && digits > 0
+            && local.chars().filter(|c| c.is_ascii_uppercase()).count() >= 4)
 }
 
 /// Returns a simple integer spam score. `is_likely_spam` uses a threshold of 5.

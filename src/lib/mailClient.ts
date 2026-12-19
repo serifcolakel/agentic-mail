@@ -2,18 +2,18 @@ import type {
   Account,
   ComposeAttachment,
   ComposeEmailInput,
+  Contact,
   CreateAccountInput,
   CreateRuleInput,
+  CreateScheduledInput,
   Folder,
   MailRule,
   MessageDetail,
   MessageSummary,
-  Contact,
-  CreateScheduledInput,
   ScheduledMessage,
-  UpdateScheduledInput,
   StorageStats,
   SystemPromptConfig,
+  UpdateScheduledInput,
 } from "../types";
 
 export interface MailClient {

@@ -1,9 +1,9 @@
-import { useRef, useState } from "react";
 import { CalendarClock, Check, Clock, Paperclip, Pencil, Trash2, X } from "lucide-react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { useMailStore } from "../../store/useMailStore";
 import { Tooltip } from "../../components/Tooltip";
 import { tauriMailClient } from "../../providers/TauriMailClient";
+import { useMailStore } from "../../store/useMailStore";
 import type { ComposeAttachment, ScheduledMessage } from "../../types";
 
 function toLocalInput(ts: number): string {
@@ -59,10 +59,7 @@ export function ScheduledModal() {
         // Don't clobber files the user already added while this was loading.
         if (prev.length === 0) return atts;
         const seen = new Set(prev.map((a) => `${a.filename}:${a.data.length}`));
-        return [
-          ...atts.filter((a) => !seen.has(`${a.filename}:${a.data.length}`)),
-          ...prev,
-        ];
+        return [...atts.filter((a) => !seen.has(`${a.filename}:${a.data.length}`)), ...prev];
       });
     } catch {
       // keep whatever is in state
@@ -258,10 +255,7 @@ export function ScheduledModal() {
                       {m.attachments.length > 0 && (
                         <span className="flex items-center gap-1">
                           <Paperclip className="w-3 h-3" /> {m.attachments.length} (
-                          {formatBytes(
-                            m.attachments.reduce((sum, a) => sum + a.size_bytes, 0)
-                          )}
-                          )
+                          {formatBytes(m.attachments.reduce((sum, a) => sum + a.size_bytes, 0))})
                         </span>
                       )}
                       <span

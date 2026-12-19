@@ -19,8 +19,12 @@
 5. **Pull request.** Use the PR template, link the issue (`Closes #N`), and list verification commands + results.
 6. **Verify locally.**
    ```bash
+   npm run lint
+   npm run format:check
+   npm run test:run
    npm run build
-   cargo check --workspace
+   cargo fmt --all -- --check
+   cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
    ```
 
@@ -51,6 +55,8 @@ Coding agents must read `AGENTS.md` and load the relevant skills from `.opencode
 - `veloxmail-acp-integration` — ACP runtime plan and implementation rules
 - `agentic-development` — end-to-end delivery lifecycle for agents
 - `security-review` — security and privacy checklist for mail/agent features
+
+Global OpenCode commands (in `~/.config/opencode/commands/`): `/plan`, `/verify`, `/review`, `/ship`. Global skills: `test-driven-development`, `code-review`.
 
 ## Security & privacy
 

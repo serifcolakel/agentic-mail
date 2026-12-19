@@ -1,5 +1,3 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   Bold,
   CalendarClock,
@@ -26,10 +24,12 @@ import {
   Underline,
   X,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { useMailStore } from "../../store/useMailStore";
-import { tauriMailClient } from "../../providers/TauriMailClient";
 import { Tooltip } from "../../components/Tooltip";
+import { tauriMailClient } from "../../providers/TauriMailClient";
+import { useMailStore } from "../../store/useMailStore";
 import type { ComposeAttachment, Contact } from "../../types";
 
 interface Template {
@@ -39,8 +39,16 @@ interface Template {
 }
 
 const DEFAULT_TEMPLATES: Template[] = [
-  { id: "quick-ack", label: "Quick Ack", text: "Thanks for sending this over — I'll review and follow up shortly." },
-  { id: "meeting", label: "Meeting Follow-up", text: "Great speaking with you today! Here are the next steps:\n- " },
+  {
+    id: "quick-ack",
+    label: "Quick Ack",
+    text: "Thanks for sending this over — I'll review and follow up shortly.",
+  },
+  {
+    id: "meeting",
+    label: "Meeting Follow-up",
+    text: "Great speaking with you today! Here are the next steps:\n- ",
+  },
 ];
 
 const TEMPLATES_KEY = "velox_templates";
@@ -132,7 +140,7 @@ function RecipientChips({
           .filter(
             (c) =>
               !value.includes(c.email) &&
-              (c.email.toLowerCase().includes(q) || (c.name || "").toLowerCase().includes(q))
+              (c.email.toLowerCase().includes(q) || (c.name || "").toLowerCase().includes(q)),
           )
           .slice(0, 6)
       : [];
@@ -218,7 +226,9 @@ function RecipientChips({
                 <span className="block text-[11px] font-medium text-[var(--espresso)] truncate">
                   {c.name || c.email}
                 </span>
-                <span className="block text-[10px] text-[var(--text-muted)] truncate">{c.email}</span>
+                <span className="block text-[10px] text-[var(--text-muted)] truncate">
+                  {c.email}
+                </span>
               </span>
             </button>
           ))}
@@ -278,7 +288,10 @@ export function ComposeModal() {
     setTemplates((prev) => [
       ...prev,
       {
-        id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        id:
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : String(Date.now()),
         label: newTplLabel.trim(),
         text: newTplText,
       },
@@ -297,7 +310,7 @@ export function ComposeModal() {
       const d = new Date(Date.now() + 60 * 60 * 1000);
       const pad = (n: number) => String(n).padStart(2, "0");
       setScheduleAt(
-        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
       );
     }
     const sig = signature.trim()
@@ -314,9 +327,7 @@ export function ComposeModal() {
       const quote = `On ${new Date(m.date_ts * 1000).toLocaleString()}, ${m.from_addr} wrote:\n${cleanQuotedText(m.body_text)}`;
       setQuotedText(quote);
       setQuotedHtml(
-        m.body_html
-          ? m.body_html
-          : `<pre style="white-space:pre-wrap">${escapeHtml(quote)}</pre>`
+        m.body_html ? m.body_html : `<pre style="white-space:pre-wrap">${escapeHtml(quote)}</pre>`,
       );
       setShowQuote(false);
       setBodyHtml(seed);
@@ -501,8 +512,12 @@ export function ComposeModal() {
             {subject || "New message"}
           </div>
           <div className="text-[10px] text-[var(--text-muted)]">
-            {to.length > 0 ? `${to.length} recipient${to.length > 1 ? "s" : ""}` : "No recipients yet"}
-            {attachments.length > 0 ? ` · ${attachments.length} file${attachments.length > 1 ? "s" : ""}` : ""}
+            {to.length > 0
+              ? `${to.length} recipient${to.length > 1 ? "s" : ""}`
+              : "No recipients yet"}
+            {attachments.length > 0
+              ? ` · ${attachments.length} file${attachments.length > 1 ? "s" : ""}`
+              : ""}
           </div>
         </div>
         <div className="flex items-center gap-0.5">
@@ -654,9 +669,21 @@ export function ComposeModal() {
               {[
                 { cmd: "bold", icon: <Bold className="w-3.5 h-3.5" />, label: "Bold" },
                 { cmd: "italic", icon: <Italic className="w-3.5 h-3.5" />, label: "Italic" },
-                { cmd: "underline", icon: <Underline className="w-3.5 h-3.5" />, label: "Underline" },
-                { cmd: "insertUnorderedList", icon: <List className="w-3.5 h-3.5" />, label: "Bulleted list" },
-                { cmd: "insertOrderedList", icon: <ListOrdered className="w-3.5 h-3.5" />, label: "Numbered list" },
+                {
+                  cmd: "underline",
+                  icon: <Underline className="w-3.5 h-3.5" />,
+                  label: "Underline",
+                },
+                {
+                  cmd: "insertUnorderedList",
+                  icon: <List className="w-3.5 h-3.5" />,
+                  label: "Bulleted list",
+                },
+                {
+                  cmd: "insertOrderedList",
+                  icon: <ListOrdered className="w-3.5 h-3.5" />,
+                  label: "Numbered list",
+                },
               ].map((b) => (
                 <Tooltip key={b.cmd} label={b.label} side="top">
                   <button
@@ -950,7 +977,7 @@ export function ComposeModal() {
               </div>
             </div>
           </div>,
-          document.body
+          document.body,
         )}
     </>
   );

@@ -6,9 +6,8 @@ use mail_core::{
 };
 use mail_rules::apply_rules_to_message;
 use mail_sync::{
-    save_draft, send_email, simulate_incoming_email, spawn_account_folders_sync,
-    spawn_folder_sync, spawn_full_sync, spawn_imap_watcher, sync_imap_account,
-    sync_message_flags,
+    save_draft, send_email, simulate_incoming_email, spawn_account_folders_sync, spawn_folder_sync,
+    spawn_full_sync, spawn_imap_watcher, sync_imap_account, sync_message_flags,
 };
 use mail_ws::MailEvent;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -26,11 +25,7 @@ pub async fn get_ws_url(state: State<'_, AppState>) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub async fn open_auth_window(
-    app: AppHandle,
-    url: String,
-    title: String,
-) -> Result<(), String> {
+pub async fn open_auth_window(app: AppHandle, url: String, title: String) -> Result<(), String> {
     let parsed: tauri::Url = url.parse().map_err(map_err)?;
     if let Some(existing) = app.get_webview_window("auth-helper") {
         let _ = existing.close();
@@ -183,7 +178,9 @@ pub async fn delete_scheduled_message(
     account_id: String,
 ) -> Result<(), String> {
     state.store.delete_scheduled(&id).await.map_err(map_err)?;
-    state.bus.publish(MailEvent::ScheduledUpdated { account_id });
+    state
+        .bus
+        .publish(MailEvent::ScheduledUpdated { account_id });
     Ok(())
 }
 
@@ -242,7 +239,10 @@ pub async fn save_attachment(
         .and_then(|n| n.to_str())
         .unwrap_or("attachment")
         .to_string();
-    let ext = original.extension().and_then(|n| n.to_str()).map(str::to_string);
+    let ext = original
+        .extension()
+        .and_then(|n| n.to_str())
+        .map(str::to_string);
 
     let mut path = dir.join(safe_name);
     let mut counter = 1u32;
@@ -292,12 +292,20 @@ pub async fn create_account(
 
 #[tauri::command]
 pub async fn delete_account(state: State<'_, AppState>, account_id: String) -> Result<(), String> {
-    state.store.delete_account(&account_id).await.map_err(map_err)
+    state
+        .store
+        .delete_account(&account_id)
+        .await
+        .map_err(map_err)
 }
 
 #[tauri::command]
 pub async fn sync_account(state: State<'_, AppState>, account_id: String) -> Result<usize, String> {
-    let acc = state.store.get_account(&account_id).await.map_err(map_err)?;
+    let acc = state
+        .store
+        .get_account(&account_id)
+        .await
+        .map_err(map_err)?;
     sync_imap_account(&state.store, &state.bus, &acc)
         .await
         .map_err(map_err)
@@ -305,7 +313,11 @@ pub async fn sync_account(state: State<'_, AppState>, account_id: String) -> Res
 
 #[tauri::command]
 pub async fn sync_full(state: State<'_, AppState>, account_id: String) -> Result<(), String> {
-    let acc = state.store.get_account(&account_id).await.map_err(map_err)?;
+    let acc = state
+        .store
+        .get_account(&account_id)
+        .await
+        .map_err(map_err)?;
     spawn_full_sync(state.store.clone(), state.bus.clone(), acc);
     Ok(())
 }
@@ -329,7 +341,11 @@ pub async fn sync_folder(
     account_id: String,
     folder_id: String,
 ) -> Result<(), String> {
-    let acc = state.store.get_account(&account_id).await.map_err(map_err)?;
+    let acc = state
+        .store
+        .get_account(&account_id)
+        .await
+        .map_err(map_err)?;
     spawn_folder_sync(state.store.clone(), state.bus.clone(), acc, folder_id);
     Ok(())
 }
@@ -339,7 +355,11 @@ pub async fn sync_account_folders(
     state: State<'_, AppState>,
     account_id: String,
 ) -> Result<(), String> {
-    let acc = state.store.get_account(&account_id).await.map_err(map_err)?;
+    let acc = state
+        .store
+        .get_account(&account_id)
+        .await
+        .map_err(map_err)?;
     spawn_account_folders_sync(state.store.clone(), state.bus.clone(), acc);
     Ok(())
 }
