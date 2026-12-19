@@ -18,6 +18,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub type PermissionRegistry = Arc<Mutex<HashMap<String, oneshot::Sender<Option<String>>>>>;
+pub type PermissionPolicy = Arc<tokio::sync::RwLock<String>>;
 pub type EventHandler = Arc<dyn Fn(AgentEvent) + Send + Sync>;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,6 +33,12 @@ pub enum AgentEvent {
         session_id: String,
         tool_call: Value,
         options: Value,
+    },
+    PermissionAuto {
+        request_id: String,
+        session_id: String,
+        tool_call: Value,
+        option_id: String,
     },
     PromptDone {
         session_id: String,
@@ -117,6 +124,7 @@ impl AgentSession {
         mcp_server: Option<Value>,
         events: EventHandler,
         permissions: PermissionRegistry,
+        policy: PermissionPolicy,
     ) -> Result<(Arc<Self>, SessionStart), String> {
         let mut cmd = if cfg!(windows)
             && (launch.program.to_ascii_lowercase().ends_with(".cmd")
@@ -274,29 +282,68 @@ impl AgentSession {
                                 .to_string();
                             let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
                             let options = params.get("options").cloned().unwrap_or(json!([]));
-                            let (tx, rx) = oneshot::channel();
-                            permissions.lock().await.insert(request_id.clone(), tx);
-                            events(AgentEvent::Permission {
-                                request_id,
-                                session_id: sid,
-                                tool_call,
-                                options,
-                            });
-                            let stdin_tx = stdin_tx.clone();
-                            tokio::spawn(async move {
-                                let selected = rx.await.ok().flatten();
-                                let result = match selected {
-                                    Some(option_id) => json!({
-                                        "outcome": { "outcome": "selected", "optionId": option_id }
-                                    }),
-                                    None => json!({ "outcome": { "outcome": "cancelled" } }),
-                                };
+                            let tool_kind = tool_call
+                                .get("kind")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("other")
+                                .to_string();
+                            let auto_mode = policy.read().await.as_str() == "auto";
+                            let auto_allowed = if auto_mode
+                                && tool_kind != "question"
+                                && tool_kind != "switch_mode"
+                            {
+                                options.as_array().and_then(|arr| {
+                                    arr.iter()
+                                        .find(|o| {
+                                            o.get("kind").and_then(|k| k.as_str())
+                                                == Some("allow_once")
+                                        })
+                                        .and_then(|o| o.get("optionId"))
+                                        .and_then(|v| v.as_str())
+                                        .map(|s| s.to_string())
+                                })
+                            } else {
+                                None
+                            };
+                            if let Some(option_id) = auto_allowed {
+                                events(AgentEvent::PermissionAuto {
+                                    request_id,
+                                    session_id: sid,
+                                    tool_call,
+                                    option_id: option_id.clone(),
+                                });
                                 let line = json!({
-                                    "jsonrpc": "2.0", "id": req_id, "result": result
+                                    "jsonrpc": "2.0",
+                                    "id": req_id,
+                                    "result": { "outcome": { "outcome": "selected", "optionId": option_id } }
                                 })
                                 .to_string();
                                 let _ = stdin_tx.send(line);
-                            });
+                            } else {
+                                let (tx, rx) = oneshot::channel();
+                                permissions.lock().await.insert(request_id.clone(), tx);
+                                events(AgentEvent::Permission {
+                                    request_id,
+                                    session_id: sid,
+                                    tool_call,
+                                    options,
+                                });
+                                let stdin_tx = stdin_tx.clone();
+                                tokio::spawn(async move {
+                                    let selected = rx.await.ok().flatten();
+                                    let result = match selected {
+                                        Some(option_id) => json!({
+                                            "outcome": { "outcome": "selected", "optionId": option_id }
+                                        }),
+                                        None => json!({ "outcome": { "outcome": "cancelled" } }),
+                                    };
+                                    let line = json!({
+                                        "jsonrpc": "2.0", "id": req_id, "result": result
+                                    })
+                                    .to_string();
+                                    let _ = stdin_tx.send(line);
+                                });
+                            }
                         }
                         "elicitation/create" => {
                             let line = json!({

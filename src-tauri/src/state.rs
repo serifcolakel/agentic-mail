@@ -14,7 +14,7 @@ pub struct AppState {
     pub ws_url: String,
     pub agent_registry: Arc<RwLock<HarnessRegistry>>,
     pub auto_reply_harness: Arc<dyn AutoReplyHarness>,
-    pub agent: AgentRuntime,
+    pub agent: Arc<AgentRuntime>,
 }
 
 impl AppState {
@@ -26,7 +26,7 @@ impl AppState {
             ws_url,
             agent_registry: Arc::new(RwLock::new(registry)),
             auto_reply_harness: Arc::new(NoopAutoReplyHarness),
-            agent: AgentRuntime::new(data_dir),
+            agent: Arc::new(AgentRuntime::new(data_dir)),
         }
     }
 }

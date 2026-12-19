@@ -7,4 +7,6 @@ pub use agents::{
     LaunchSpec,
 };
 pub use mcp::{is_npm_available, tool_definitions, MailToolHandler, McpServer};
-pub use session::{AgentEvent, AgentSession, PermissionRegistry, SessionStart, PROTOCOL_VERSION};
+pub use session::{
+    AgentEvent, AgentSession, PermissionPolicy, PermissionRegistry, SessionStart, PROTOCOL_VERSION,
+};

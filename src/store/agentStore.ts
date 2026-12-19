@@ -276,6 +276,25 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
       return;
     }
 
+    if (event.type === "permission_auto") {
+      const toolCall = event.tool_call ?? {};
+      const title =
+        (typeof toolCall.title === "string" && toolCall.title) ||
+        (typeof toolCall.kind === "string" && toolCall.kind) ||
+        "action";
+      set((s) => ({
+        messages: [
+          ...s.messages,
+          {
+            id: nextId("sys"),
+            role: "system",
+            text: `Auto-approved ${title} (${event.option_id})`,
+          },
+        ],
+      }));
+      return;
+    }
+
     if (event.type === "prompt_done") {
       set((s) => ({
         running: false,

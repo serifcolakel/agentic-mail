@@ -34,6 +34,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Tooltip } from "../../components/Tooltip";
+import { useAgentStore } from "../../store/agentStore";
 import { AgentsSettings } from "../agent/AgentsSettings";
 import { PALETTES } from "../../lib/palette";
 import { tauriMailClient } from "../../providers/TauriMailClient";
@@ -275,6 +276,12 @@ export function SettingsDialog() {
 
   // Agent config draft
   const [agentDraft, setAgentDraft] = useState<SystemPromptConfig | null>(null);
+  const agents = useAgentStore((s) => s.agents);
+  const loadAgents = useAgentStore((s) => s.loadAgents);
+
+  useEffect(() => {
+    if (settingsModal.open && settingsModal.tab === "agent") void loadAgents();
+  }, [settingsModal.open, settingsModal.tab, loadAgents]);
 
   // Account form UX
   const [showPass, setShowPass] = useState(false);
@@ -977,11 +984,52 @@ export function SettingsDialog() {
                     <Sparkles className="w-4 h-4" />
                   </span>
                   <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                    Phase 2 Agentic Auto-Reply Harness (
-                    <code className="text-[var(--espresso)]">mail-agent-api</code>). Configure the
-                    persona and system prompt for the upcoming AI auto-reply.
+                    Agentic Auto-Reply via ACP (
+                    <code className="text-[var(--espresso)]">crates/mail-agent-acp</code>). When
+                    enabled with an installed agent selected, incoming mail spawns an agent turn
+                    that inspects mail through MCP tools and creates a draft via{" "}
+                    <code className="text-[var(--espresso)]">create_draft</code>.
                   </p>
                 </div>
+
+                <SettingRow
+                  icon={<Bot className="w-4 h-4" />}
+                  title="ACP Agent"
+                  description="Agent used to process incoming mail (install/manage in Settings → Agents)."
+                >
+                  <select
+                    value={activeAgent.agent_id ?? ""}
+                    onChange={(e) =>
+                      setAgentDraft({ ...activeAgent, agent_id: e.target.value || null })
+                    }
+                    className="rounded-lg px-2 py-1.5 text-xs bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--text-primary)]"
+                  >
+                    <option value="">Not selected</option>
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                        {a.status === "ready" ? "" : " (not installed)"}
+                      </option>
+                    ))}
+                  </select>
+                </SettingRow>
+
+                <SettingRow
+                  icon={<ShieldAlert className="w-4 h-4" />}
+                  title="Permission policy"
+                  description="Ask: approve agent actions in chat. Auto: auto-approve allow_once and log to audit."
+                >
+                  <select
+                    value={activeAgent.permission_policy === "auto" ? "auto" : "ask"}
+                    onChange={(e) =>
+                      setAgentDraft({ ...activeAgent, permission_policy: e.target.value })
+                    }
+                    className="rounded-lg px-2 py-1.5 text-xs bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--text-primary)]"
+                  >
+                    <option value="ask">Ask</option>
+                    <option value="auto">Auto</option>
+                  </select>
+                </SettingRow>
 
                 <SettingRow
                   icon={<Sparkles className="w-4 h-4" />}

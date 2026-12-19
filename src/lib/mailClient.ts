@@ -1,5 +1,6 @@
 import type {
   Account,
+  AgentAuditEntry,
   AgentInfo,
   AgentSessionStart,
   ComposeAttachment,
@@ -94,6 +95,7 @@ export interface MailClient {
   agentCancel(sessionId: string): Promise<void>;
   agentRespondPermission(requestId: string, optionId: string | null): Promise<void>;
   agentStopSession(sessionId: string): Promise<void>;
+  listAgentAudit(limit?: number): Promise<AgentAuditEntry[]>;
   getStorageStats(): Promise<StorageStats>;
   vacuumDatabase(): Promise<StorageStats>;
 }

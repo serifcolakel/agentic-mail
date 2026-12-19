@@ -59,7 +59,20 @@ pub fn run() {
                 (store, bus, ws_url)
             });
 
-            app.manage(AppState::new(store, bus, ws_url, data_dir.clone()));
+            let state = AppState::new(store, bus, ws_url, data_dir.clone());
+            let auto_app = app.handle().clone();
+            let auto_store = state.store.clone();
+            let auto_bus = state.bus.clone();
+            let auto_registry = state.agent_registry.clone();
+            let auto_runtime = state.agent.clone();
+            app.manage(state);
+            agent::spawn_auto_reply_worker(
+                auto_app,
+                auto_store,
+                auto_bus,
+                auto_registry,
+                auto_runtime,
+            );
 
             // Keep running in the background: closing the window hides it to
             // the tray so watchers/scheduler keep syncing and notifying.
@@ -187,6 +200,7 @@ pub fn run() {
             agent::agent_set_mode,
             agent::agent_set_config_option,
             agent::agent_session_stop,
+            agent::list_agent_audit,
         ])
         .run(tauri::generate_context!())
         .expect("error while running VeloxMail");

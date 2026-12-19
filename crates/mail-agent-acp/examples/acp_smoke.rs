@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use mail_agent_acp::agents::resolve_launch;
 use mail_agent_acp::mcp::{MailToolHandler, McpServer};
-use mail_agent_acp::session::{AgentEvent, AgentSession, PermissionRegistry};
+use mail_agent_acp::session::{AgentEvent, AgentSession, PermissionPolicy, PermissionRegistry};
 
 struct DummyTools;
 
@@ -51,6 +51,7 @@ async fn main() {
         let _ = tx.send(event);
     });
     let permissions: PermissionRegistry = Arc::new(tokio::sync::Mutex::new(Default::default()));
+    let policy: PermissionPolicy = Arc::new(tokio::sync::RwLock::new("ask".to_string()));
 
     let mcp = McpServer::start(Arc::new(DummyTools))
         .await
@@ -63,6 +64,7 @@ async fn main() {
         Some(mcp_config),
         events,
         permissions.clone(),
+        policy,
     )
     .await
     {
@@ -102,6 +104,13 @@ async fn main() {
                             json!({"title": update.get("title"), "status": update.get("status")})
                         );
                     }
+                }
+                AgentEvent::PermissionAuto {
+                    tool_call,
+                    option_id,
+                    ..
+                } => {
+                    println!("\n[auto-approved {}] {}", option_id, tool_call);
                 }
                 AgentEvent::Permission {
                     request_id,

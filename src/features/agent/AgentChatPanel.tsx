@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { Bot, Check, Loader2, Send, Settings, Square, Trash2, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { tauriMailClient } from "../../providers/TauriMailClient";
 import { useAgentStore } from "../../store/agentStore";
 import { useMailStore } from "../../store/useMailStore";
 import type { AgentEvent } from "../../types";
@@ -26,8 +27,23 @@ export function AgentChatPanel() {
     handleEvent,
     loadAgents,
   } = useAgentStore();
+  const agentConfig = useMailStore((s) => s.agentConfig);
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const policy = agentConfig?.permission_policy === "auto" ? "auto" : "ask";
+  const togglePolicy = async () => {
+    if (!agentConfig) return;
+    const next = policy === "auto" ? "ask" : "auto";
+    try {
+      const saved = await tauriMailClient.updateAgentConfig({
+        ...agentConfig,
+        permission_policy: next,
+      });
+      useMailStore.setState({ agentConfig: saved });
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -277,6 +293,18 @@ export function AgentChatPanel() {
           )}
         </div>
         <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => void togglePolicy()}
+            disabled={!agentConfig}
+            title="Ask: approve each agent action in chat. Auto: auto-approve with allow_once and audit."
+            className={`px-2 py-1 rounded-lg text-[10.5px] font-medium border disabled:opacity-40 ${
+              policy === "auto"
+                ? "bg-[var(--espresso)] text-[var(--accent-fg)] border-transparent"
+                : "bg-[var(--bg-surface-strong)] text-[var(--text-secondary)] border-[var(--border-ring)]"
+            }`}
+          >
+            {policy === "auto" ? "Auto" : "Ask"}
+          </button>
           <button
             onClick={() => selectedAgentId && void startSession(selectedAgentId)}
             disabled={starting || !selectedAgentId}

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { MailClient } from "../lib/mailClient";
 import type {
   Account,
+  AgentAuditEntry,
   AgentInfo,
   AgentSessionStart,
   ComposeAttachment,
@@ -105,6 +106,8 @@ export const tauriMailClient: MailClient = {
   agentRespondPermission: (requestId, optionId) =>
     invoke<void>("agent_respond_permission", { requestId, optionId }),
   agentStopSession: (sessionId) => invoke<void>("agent_session_stop", { sessionId }),
+  listAgentAudit: (limit) =>
+    invoke<AgentAuditEntry[]>("list_agent_audit", { limit: limit ?? null }),
   getStorageStats: () => invoke<StorageStats>("get_storage_stats"),
   vacuumDatabase: () => invoke<StorageStats>("vacuum_database"),
 };

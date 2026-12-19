@@ -7,11 +7,11 @@ import {
   MessageSquare,
   RefreshCw,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAgentStore } from "../../store/agentStore";
 import { useMailStore } from "../../store/useMailStore";
 import { tauriMailClient } from "../../providers/TauriMailClient";
-import type { AgentInfo } from "../../types";
+import type { AgentAuditEntry, AgentInfo } from "../../types";
 
 function statusLabel(agent: AgentInfo) {
   if (agent.status === "ready") return "Ready";
@@ -130,9 +130,18 @@ function AgentCard({ agent }: { agent: AgentInfo }) {
 
 export function AgentsSettings() {
   const { agents, loadingAgents, agentsError, loadAgents } = useAgentStore();
+  const [audit, setAudit] = useState<AgentAuditEntry[]>([]);
+
+  const refreshAudit = () => {
+    tauriMailClient
+      .listAgentAudit(8)
+      .then(setAudit)
+      .catch(() => {});
+  };
 
   useEffect(() => {
     void loadAgents();
+    refreshAudit();
   }, [loadAgents]);
 
   return (
@@ -179,6 +188,37 @@ export function AgentsSettings() {
           <AgentCard key={agent.id} agent={agent} />
         ))}
       </div>
+
+      {audit.length > 0 && (
+        <div className="rounded-2xl p-3.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+              Recent agent activity (audit log)
+            </span>
+            <button
+              onClick={refreshAudit}
+              className="text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              Refresh
+            </button>
+          </div>
+          {audit.map((entry) => (
+            <div
+              key={entry.id}
+              className="text-[10.5px] text-[var(--text-secondary)] flex items-start gap-2 border-t border-[var(--border-ring)] pt-1.5"
+            >
+              <span className="font-medium text-[var(--text-primary)]">{entry.tool_name}</span>
+              <span className="px-1.5 rounded-full bg-[var(--bg-surface)] text-[9.5px]">
+                {entry.approved_by}
+              </span>
+              <span className="flex-1 min-w-0 truncate">{entry.result_summary}</span>
+              <span className="text-[9.5px] text-[var(--text-muted)]">
+                {new Date(entry.created_at * 1000).toLocaleTimeString()}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

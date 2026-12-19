@@ -195,6 +195,8 @@ export interface SystemPromptConfig {
   auto_send: boolean;
   require_approval_for_external: boolean;
   max_tokens: number;
+  agent_id: string | null;
+  permission_policy: "ask" | "auto" | string;
 }
 
 export type MailEvent =
@@ -284,6 +286,25 @@ export type AgentEvent =
       tool_call: Record<string, unknown>;
       options: AgentPermissionOption[];
     }
+  | {
+      type: "permission_auto";
+      request_id: string;
+      session_id: string;
+      tool_call: Record<string, unknown>;
+      option_id: string;
+    }
   | { type: "prompt_done"; session_id: string; stop_reason: string | null }
   | { type: "exited"; session_id: string; message: string }
   | { type: "error"; message: string };
+
+export interface AgentAuditEntry {
+  id: string;
+  session_id: string | null;
+  account_id: string | null;
+  message_id: string | null;
+  tool_name: string;
+  input_summary: string;
+  result_summary: string;
+  approved_by: string;
+  created_at: number;
+}

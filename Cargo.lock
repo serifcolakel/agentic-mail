@@ -5136,6 +5136,7 @@ name = "veloxmail"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "mail-agent-acp",
  "mail-agent-api",
  "mail-core",
@@ -5150,6 +5151,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

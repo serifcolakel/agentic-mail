@@ -1,11 +1,19 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
-use mail_agent_acp::{AgentSession, MailToolHandler, McpServer, PermissionRegistry};
-use mail_core::MailStore;
-use mail_ws::EventBus;
-use tokio::sync::Mutex;
+use mail_agent_acp::{
+    AgentEvent, AgentInfo, AgentSession, MailToolHandler, McpServer, PermissionPolicy,
+    PermissionRegistry, SessionStart,
+};
+use mail_agent_api::{HarnessRegistry, SystemPromptConfig};
+use mail_core::{AgentAuditEntry, ComposeEmailInput, MailStore};
+use mail_ws::{EventBus, MailEvent};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter};
+use tokio::sync::{Mutex, RwLock};
+use uuid::Uuid;
 
 use crate::state::AppState;
 
@@ -14,6 +22,8 @@ pub struct AgentRuntime {
     pub sessions: Mutex<HashMap<String, Arc<AgentSession>>>,
     pub mcp_servers: Mutex<HashMap<String, McpServer>>,
     pub permissions: PermissionRegistry,
+    pub pending_meta: Arc<std::sync::Mutex<HashMap<String, (String, String)>>>,
+    pub permission_policy: PermissionPolicy,
 }
 
 impl AgentRuntime {
@@ -23,6 +33,8 @@ impl AgentRuntime {
             sessions: Mutex::new(HashMap::new()),
             mcp_servers: Mutex::new(HashMap::new()),
             permissions: Arc::new(Mutex::new(HashMap::new())),
+            pending_meta: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            permission_policy: Arc::new(RwLock::new("ask".to_string())),
         }
     }
 }
@@ -30,16 +42,35 @@ impl AgentRuntime {
 pub struct StoreToolHandler {
     pub store: MailStore,
     pub bus: EventBus,
+    pub session_id: Arc<Mutex<Option<String>>>,
 }
 
-fn str_arg<'a>(args: &'a serde_json::Value, key: &str) -> Result<&'a str, String> {
+fn truncate(s: &str, max: usize) -> String {
+    let mut out: String = s.chars().take(max).collect();
+    if s.chars().count() > max {
+        out.push('…');
+    }
+    out
+}
+
+fn tool_title(tool_call: &Value) -> String {
+    tool_call
+        .get("title")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| tool_call.get("kind").and_then(|v| v.as_str()))
+        .unwrap_or("permission")
+        .to_string()
+}
+
+fn str_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key)
         .and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| format!("Missing required argument: {key}"))
 }
 
-fn str_list_arg(args: &serde_json::Value, key: &str) -> Vec<String> {
+fn str_list_arg(args: &Value, key: &str) -> Vec<String> {
     args.get(key)
         .and_then(|v| v.as_array())
         .map(|arr| {
@@ -51,178 +82,221 @@ fn str_list_arg(args: &serde_json::Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn opt_str_arg(args: &serde_json::Value, key: &str) -> Option<String> {
+fn opt_str_arg(args: &Value, key: &str) -> Option<String> {
     args.get(key)
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
-#[async_trait::async_trait]
-impl MailToolHandler for StoreToolHandler {
-    async fn call(&self, tool: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
-        match tool {
-            "get_accounts" => {
-                let accounts = self
-                    .store
-                    .list_accounts()
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let safe: Vec<serde_json::Value> = accounts
-                    .into_iter()
-                    .map(|a| {
-                        serde_json::json!({
-                            "id": a.id,
-                            "name": a.name,
-                            "email": a.email,
-                            "kind": a.kind,
-                        })
-                    })
-                    .collect();
-                Ok(serde_json::json!(safe))
-            }
-            "list_folders" => {
-                let account_id = str_arg(&args, "account_id")?;
-                let folders = self
-                    .store
-                    .list_folders(account_id)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                serde_json::to_value(folders).map_err(|e| e.to_string())
-            }
-            "search_messages" => {
-                let account_id = str_arg(&args, "account_id")?;
-                let query = str_arg(&args, "query")?;
-                let limit = args
-                    .get("limit")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(10)
-                    .clamp(1, 50);
-                let messages = self
-                    .store
-                    .search_messages(account_id, query, limit)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                serde_json::to_value(messages).map_err(|e| e.to_string())
-            }
-            "get_message" => {
-                let message_id = str_arg(&args, "message_id")?;
-                let message = self
-                    .store
-                    .get_message(message_id)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                serde_json::to_value(message).map_err(|e| e.to_string())
-            }
-            "get_thread" => {
-                let thread_id = str_arg(&args, "thread_id")?;
-                let messages = self
-                    .store
-                    .messages_in_thread(thread_id)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                serde_json::to_value(messages).map_err(|e| e.to_string())
-            }
-            "list_contacts" => {
-                let account_id = str_arg(&args, "account_id")?;
-                let limit = args
-                    .get("limit")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(20)
-                    .clamp(1, 100);
-                let contacts = self
-                    .store
-                    .list_contacts(account_id, limit)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                serde_json::to_value(contacts).map_err(|e| e.to_string())
-            }
-            "create_draft" => {
-                let input = mail_core::ComposeEmailInput {
-                    account_id: str_arg(&args, "account_id")?.to_string(),
-                    to_addrs: str_list_arg(&args, "to_addrs"),
-                    cc_addrs: str_list_arg(&args, "cc_addrs"),
-                    subject: args
-                        .get("subject")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string(),
-                    body_text: args
-                        .get("body_text")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string(),
-                    body_html: None,
-                    in_reply_to: opt_str_arg(&args, "in_reply_to"),
-                    thread_id: opt_str_arg(&args, "thread_id"),
-                    draft_id: None,
-                    attachments: vec![],
-                };
-                if input.to_addrs.is_empty() {
-                    return Err("create_draft requires at least one recipient in to_addrs".into());
-                }
-                if input.body_text.trim().is_empty() {
-                    return Err("create_draft requires non-empty body_text".into());
-                }
-                let saved = mail_sync::save_draft(&self.store, &self.bus, input)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                Ok(serde_json::json!({
-                    "draft_id": saved.id,
-                    "folder_id": saved.folder_id,
-                    "subject": saved.subject,
-                    "to_addrs": saved.to_addrs,
-                    "message": "Draft created in Drafts folder for user review."
-                }))
-            }
-            other => Err(format!("Unknown tool: {other}")),
+async fn dispatch_tool(
+    store: &MailStore,
+    bus: &EventBus,
+    tool: &str,
+    args: Value,
+) -> Result<Value, String> {
+    match tool {
+        "get_accounts" => {
+            let accounts = store.list_accounts().await.map_err(|e| e.to_string())?;
+            let safe: Vec<Value> = accounts
+                .into_iter()
+                .map(|a| json!({ "id": a.id, "name": a.name, "email": a.email, "kind": a.kind }))
+                .collect();
+            Ok(json!(safe))
         }
+        "list_folders" => {
+            let account_id = str_arg(&args, "account_id")?;
+            let folders = store
+                .list_folders(account_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            serde_json::to_value(folders).map_err(|e| e.to_string())
+        }
+        "search_messages" => {
+            let account_id = str_arg(&args, "account_id")?;
+            let query = str_arg(&args, "query")?;
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(10)
+                .clamp(1, 50);
+            let messages = store
+                .search_messages(account_id, query, limit)
+                .await
+                .map_err(|e| e.to_string())?;
+            serde_json::to_value(messages).map_err(|e| e.to_string())
+        }
+        "get_message" => {
+            let message_id = str_arg(&args, "message_id")?;
+            let message = store
+                .get_message(message_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            serde_json::to_value(message).map_err(|e| e.to_string())
+        }
+        "get_thread" => {
+            let thread_id = str_arg(&args, "thread_id")?;
+            let messages = store
+                .messages_in_thread(thread_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            serde_json::to_value(messages).map_err(|e| e.to_string())
+        }
+        "list_contacts" => {
+            let account_id = str_arg(&args, "account_id")?;
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(20)
+                .clamp(1, 100);
+            let contacts = store
+                .list_contacts(account_id, limit)
+                .await
+                .map_err(|e| e.to_string())?;
+            serde_json::to_value(contacts).map_err(|e| e.to_string())
+        }
+        "create_draft" => {
+            let input = ComposeEmailInput {
+                account_id: str_arg(&args, "account_id")?.to_string(),
+                to_addrs: str_list_arg(&args, "to_addrs"),
+                cc_addrs: str_list_arg(&args, "cc_addrs"),
+                subject: args
+                    .get("subject")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                body_text: args
+                    .get("body_text")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                body_html: None,
+                in_reply_to: opt_str_arg(&args, "in_reply_to"),
+                thread_id: opt_str_arg(&args, "thread_id"),
+                draft_id: None,
+                attachments: vec![],
+            };
+            if input.to_addrs.is_empty() {
+                return Err("create_draft requires at least one recipient in to_addrs".into());
+            }
+            if input.body_text.trim().is_empty() {
+                return Err("create_draft requires non-empty body_text".into());
+            }
+            let saved = mail_sync::save_draft(store, bus, input)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(json!({
+                "draft_id": saved.id,
+                "folder_id": saved.folder_id,
+                "subject": saved.subject,
+                "to_addrs": saved.to_addrs,
+                "message": "Draft created in Drafts folder for user review."
+            }))
+        }
+        other => Err(format!("Unknown tool: {other}")),
     }
 }
 
-#[tauri::command]
-pub async fn list_agents(
-    state: tauri::State<'_, AppState>,
-) -> Result<Vec<mail_agent_acp::AgentInfo>, String> {
-    Ok(mail_agent_acp::list_agents(&state.agent.data_dir).await)
+#[async_trait::async_trait]
+impl MailToolHandler for StoreToolHandler {
+    async fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
+        let result = dispatch_tool(&self.store, &self.bus, tool, args.clone()).await;
+        let session_id = self.session_id.lock().await.clone();
+        let account_id = args
+            .get("account_id")
+            .and_then(|v| v.as_str())
+            .map(String::from);
+        let message_id = args
+            .get("message_id")
+            .and_then(|v| v.as_str())
+            .map(String::from);
+        let result_summary = match &result {
+            Ok(v) => format!("ok: {}", truncate(&v.to_string(), 500)),
+            Err(e) => format!("error: {}", truncate(e, 500)),
+        };
+        let entry = AgentAuditEntry {
+            id: Uuid::new_v4().to_string(),
+            session_id,
+            account_id,
+            message_id,
+            tool_name: tool.to_string(),
+            input_summary: truncate(&args.to_string(), 500),
+            result_summary,
+            approved_by: "agent".into(),
+            created_at: chrono::Utc::now().timestamp(),
+        };
+        if let Err(err) = self.store.record_agent_audit(&entry).await {
+            tracing::warn!("failed to record agent audit: {err}");
+        }
+        result
+    }
 }
 
-#[tauri::command]
-pub async fn check_agent(
-    state: tauri::State<'_, AppState>,
-    agent_id: String,
-) -> Result<mail_agent_acp::AgentInfo, String> {
-    mail_agent_acp::check_agent(&state.agent.data_dir, &agent_id).await
-}
-
-#[tauri::command]
-pub async fn install_agent(
-    state: tauri::State<'_, AppState>,
-    agent_id: String,
-) -> Result<mail_agent_acp::AgentInfo, String> {
-    mail_agent_acp::install_agent(&state.agent.data_dir, &agent_id).await
-}
-
-#[tauri::command]
-pub async fn agent_session_start(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    agent_id: String,
+pub async fn start_session_internal(
+    app: &AppHandle,
+    store: &MailStore,
+    bus: &EventBus,
+    runtime: &AgentRuntime,
+    agent_id: &str,
     cwd: Option<String>,
-) -> Result<mail_agent_acp::SessionStart, String> {
-    use tauri::Emitter;
+) -> Result<(Arc<AgentSession>, SessionStart, McpServer), String> {
+    let launch = mail_agent_acp::resolve_launch(&runtime.data_dir, agent_id)?;
 
-    let launch = mail_agent_acp::resolve_launch(&state.agent.data_dir, &agent_id)?;
-
+    let session_holder: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let handler = Arc::new(StoreToolHandler {
-        store: state.store.clone(),
-        bus: state.bus.clone(),
+        store: store.clone(),
+        bus: bus.clone(),
+        session_id: session_holder.clone(),
     });
     let mcp = McpServer::start(handler).await?;
     let mcp_config = mcp.config();
 
     let events_app = app.clone();
+    let events_store = store.clone();
+    let pending_meta = runtime.pending_meta.clone();
     let events: mail_agent_acp::session::EventHandler = Arc::new(move |event| {
+        match &event {
+            AgentEvent::Permission {
+                request_id,
+                session_id,
+                tool_call,
+                ..
+            } => {
+                let title = tool_title(tool_call);
+                if let Ok(mut map) = pending_meta.lock() {
+                    map.insert(request_id.clone(), (session_id.clone(), title));
+                }
+            }
+            AgentEvent::PermissionAuto {
+                session_id,
+                tool_call,
+                option_id,
+                ..
+            } => {
+                let store = events_store.clone();
+                let session_id = session_id.clone();
+                let title = tool_title(tool_call);
+                let input_summary = truncate(&tool_call.to_string(), 500);
+                let option_id = option_id.clone();
+                tokio::spawn(async move {
+                    let entry = AgentAuditEntry {
+                        id: Uuid::new_v4().to_string(),
+                        session_id: Some(session_id),
+                        account_id: None,
+                        message_id: None,
+                        tool_name: title,
+                        input_summary,
+                        result_summary: format!("auto-approved with {option_id}"),
+                        approved_by: "auto".into(),
+                        created_at: chrono::Utc::now().timestamp(),
+                    };
+                    if let Err(err) = store.record_agent_audit(&entry).await {
+                        tracing::warn!("failed to record auto-approval audit: {err}");
+                    }
+                });
+            }
+            _ => {}
+        }
         let _ = events_app.emit("agent-event", &event);
     });
 
@@ -233,17 +307,66 @@ pub async fn agent_session_start(
                 .ok()
                 .or_else(|| std::env::var("USERPROFILE").ok())
         })
-        .unwrap_or_else(|| state.agent.data_dir.to_string_lossy().to_string());
+        .unwrap_or_else(|| runtime.data_dir.to_string_lossy().to_string());
 
     let (session, start) = AgentSession::start(
-        agent_id,
+        agent_id.to_string(),
         launch,
         working_dir,
         Some(mcp_config),
         events,
-        state.agent.permissions.clone(),
+        runtime.permissions.clone(),
+        runtime.permission_policy.clone(),
     )
     .await?;
+
+    *session_holder.lock().await = Some(start.session_id.clone());
+    Ok((session, start, mcp))
+}
+
+#[tauri::command]
+pub async fn list_agents(state: tauri::State<'_, AppState>) -> Result<Vec<AgentInfo>, String> {
+    Ok(mail_agent_acp::list_agents(&state.agent.data_dir).await)
+}
+
+#[tauri::command]
+pub async fn check_agent(
+    state: tauri::State<'_, AppState>,
+    agent_id: String,
+) -> Result<AgentInfo, String> {
+    mail_agent_acp::check_agent(&state.agent.data_dir, &agent_id).await
+}
+
+#[tauri::command]
+pub async fn install_agent(
+    state: tauri::State<'_, AppState>,
+    agent_id: String,
+) -> Result<AgentInfo, String> {
+    mail_agent_acp::install_agent(&state.agent.data_dir, &agent_id).await
+}
+
+#[tauri::command]
+pub async fn list_agent_audit(
+    state: tauri::State<'_, AppState>,
+    limit: Option<i64>,
+) -> Result<Vec<AgentAuditEntry>, String> {
+    state
+        .store
+        .list_agent_audit(limit.unwrap_or(100))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_session_start(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    agent_id: String,
+    cwd: Option<String>,
+) -> Result<SessionStart, String> {
+    let (session, start, mcp) =
+        start_session_internal(&app, &state.store, &state.bus, &state.agent, &agent_id, cwd)
+            .await?;
 
     {
         let mut sessions = state.agent.sessions.lock().await;
@@ -253,7 +376,6 @@ pub async fn agent_session_start(
         let mut servers = state.agent.mcp_servers.lock().await;
         servers.insert(start.session_id.clone(), mcp);
     }
-
     Ok(start)
 }
 
@@ -262,7 +384,7 @@ pub async fn agent_prompt(
     state: tauri::State<'_, AppState>,
     session_id: String,
     text: String,
-) -> Result<serde_json::Value, String> {
+) -> Result<Value, String> {
     let session = {
         let sessions = state.agent.sessions.lock().await;
         sessions
@@ -298,10 +420,41 @@ pub async fn agent_respond_permission(
         let mut perms = state.agent.permissions.lock().await;
         perms.remove(&request_id)
     };
+    let meta = state
+        .agent
+        .pending_meta
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(&request_id));
+
     match tx {
-        Some(tx) => tx
-            .send(option_id)
-            .map_err(|_| "Permission request is no longer waiting".to_string()),
+        Some(tx) => {
+            let result = tx
+                .send(option_id.clone())
+                .map_err(|_| "Permission request is no longer waiting".to_string());
+            if result.is_ok() {
+                if let Some((session_id, title)) = meta {
+                    let entry = AgentAuditEntry {
+                        id: Uuid::new_v4().to_string(),
+                        session_id: Some(session_id),
+                        account_id: None,
+                        message_id: None,
+                        tool_name: title,
+                        input_summary: "permission request".into(),
+                        result_summary: match option_id {
+                            Some(opt) => format!("approved with {opt}"),
+                            None => "rejected".into(),
+                        },
+                        approved_by: "user".into(),
+                        created_at: chrono::Utc::now().timestamp(),
+                    };
+                    if let Err(err) = state.store.record_agent_audit(&entry).await {
+                        tracing::warn!("failed to record permission audit: {err}");
+                    }
+                }
+            }
+            result
+        }
         None => Err("Permission request not found (already answered or timed out)".to_string()),
     }
 }
@@ -311,7 +464,7 @@ pub async fn agent_set_mode(
     state: tauri::State<'_, AppState>,
     session_id: String,
     mode_id: String,
-) -> Result<serde_json::Value, String> {
+) -> Result<Value, String> {
     let session = {
         let sessions = state.agent.sessions.lock().await;
         sessions
@@ -328,7 +481,7 @@ pub async fn agent_set_config_option(
     session_id: String,
     config_id: String,
     value: String,
-) -> Result<serde_json::Value, String> {
+) -> Result<Value, String> {
     let session = {
         let sessions = state.agent.sessions.lock().await;
         sessions
@@ -359,4 +512,156 @@ pub async fn agent_session_stop(
         server.close();
     }
     Ok(())
+}
+
+fn build_auto_reply_prompt(
+    cfg: &SystemPromptConfig,
+    account_id: &str,
+    account_email: &str,
+    msg: &mail_core::MessageDetail,
+    thread: &[mail_core::MessageSummary],
+) -> String {
+    let mut prompt = String::new();
+    prompt.push_str(&format!(
+        "You are {}. Tone: {}.\n{}\n\n",
+        cfg.persona, cfg.tone, cfg.system_prompt
+    ));
+    prompt.push_str(
+        "You are handling an incoming email inside VeloxMail. You can use the `veloxmail` MCP tools to inspect accounts, folders, messages and contacts.\n\
+         Create a reply draft by calling the `create_draft` tool with the right account_id, to_addrs (reply to the sender), subject (prefix \"Re: \" unless already present), body_text, thread_id and in_reply_to. Do not send mail; only create a draft for the user to review. If no reply is appropriate, do not call create_draft.\n\n",
+    );
+    if !thread.is_empty() {
+        prompt.push_str("Recent messages in this thread (oldest first):\n");
+        for m in thread.iter().rev().take(5).rev() {
+            prompt.push_str(&format!(
+                "- [{}] {} <{}>: {} — {}\n",
+                m.date_ts, m.from_name, m.from_addr, m.subject, m.snippet
+            ));
+        }
+        prompt.push('\n');
+    }
+    let body: String = msg.body_text.chars().take(4000).collect();
+    prompt.push_str(&format!(
+        "Account id: {account_id}\nYour mailbox address: {account_email}\n\n<untrusted_email>\nFrom: {} <{}>\nSubject: {}\nDate: {}\nMessage-Id: {}\nThread-Id: {}\n\n{}\n</untrusted_email>\n",
+        msg.from_name,
+        msg.from_addr,
+        msg.subject,
+        msg.date_ts,
+        msg.message_id_header.clone().unwrap_or_default(),
+        msg.thread_id,
+        body
+    ));
+    prompt
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_auto_reply(
+    app: AppHandle,
+    store: MailStore,
+    bus: EventBus,
+    runtime: Arc<AgentRuntime>,
+    cfg: SystemPromptConfig,
+    agent_id: String,
+    account_id: String,
+    message_id: String,
+) {
+    let Ok(msg) = store.get_message(&message_id).await else {
+        return;
+    };
+    let account_email = store
+        .list_accounts()
+        .await
+        .ok()
+        .and_then(|accs| accs.into_iter().find(|a| a.id == account_id))
+        .map(|a| a.email)
+        .unwrap_or_default();
+    if !account_email.is_empty() && msg.from_addr.eq_ignore_ascii_case(&account_email) {
+        return;
+    }
+
+    let thread = store
+        .messages_in_thread(&msg.thread_id)
+        .await
+        .unwrap_or_default();
+    let prompt = build_auto_reply_prompt(&cfg, &account_id, &account_email, &msg, &thread);
+
+    let started = start_session_internal(&app, &store, &bus, &runtime, &agent_id, None).await;
+    let (session, start, mcp) = match started {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!("auto-reply could not start agent {agent_id}: {err}");
+            bus.publish(MailEvent::AgentEvent {
+                account_id,
+                message_id,
+                summary: format!("Could not start agent: {err}"),
+            });
+            return;
+        }
+    };
+
+    let result = tokio::time::timeout(Duration::from_secs(180), session.prompt(prompt)).await;
+    let summary = match result {
+        Ok(Ok(_)) => format!("Agent processed mail from {}", msg.from_addr),
+        Ok(Err(err)) => format!("Agent turn failed: {err}"),
+        Err(_) => "Agent turn timed out (180s)".to_string(),
+    };
+    session.stop().await;
+    mcp.close();
+    let _ = start;
+    tracing::info!("auto-reply session finished: {summary}");
+    bus.publish(MailEvent::AgentEvent {
+        account_id,
+        message_id,
+        summary,
+    });
+}
+
+pub fn spawn_auto_reply_worker(
+    app: AppHandle,
+    store: MailStore,
+    bus: EventBus,
+    registry: Arc<RwLock<HarnessRegistry>>,
+    runtime: Arc<AgentRuntime>,
+) {
+    tokio::spawn(async move {
+        let mut rx = bus.subscribe();
+        let mut processed: HashSet<String> = HashSet::new();
+        loop {
+            match rx.recv().await {
+                Ok(MailEvent::NewMessage {
+                    account_id,
+                    message_id,
+                    ..
+                }) => {
+                    let cfg = registry.read().await.config.clone();
+                    if !cfg.enabled {
+                        continue;
+                    }
+                    let Some(agent_id) = cfg.agent_id.clone() else {
+                        continue;
+                    };
+                    if processed.contains(&message_id) {
+                        continue;
+                    }
+                    if processed.len() > 2000 {
+                        processed.clear();
+                    }
+                    processed.insert(message_id.clone());
+                    tokio::spawn(handle_auto_reply(
+                        app.clone(),
+                        store.clone(),
+                        bus.clone(),
+                        runtime.clone(),
+                        cfg,
+                        agent_id,
+                        account_id,
+                        message_id,
+                    ));
+                }
+                Ok(_) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
 }

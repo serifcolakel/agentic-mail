@@ -8,9 +8,9 @@ use uuid::Uuid;
 
 use crate::error::{MailError, MailResult};
 use crate::models::{
-    Account, AccountKind, AttachmentMeta, ComposeAttachment, Contact, CreateAccountInput,
-    CreateRuleInput, CreateScheduledInput, Folder, FolderRole, MailRule, MessageDetail,
-    MessageSummary, NewMessageRecord, RuleAction, RuleCondition, RuleMatchMode,
+    Account, AccountKind, AgentAuditEntry, AttachmentMeta, ComposeAttachment, Contact,
+    CreateAccountInput, CreateRuleInput, CreateScheduledInput, Folder, FolderRole, MailRule,
+    MessageDetail, MessageSummary, NewMessageRecord, RuleAction, RuleCondition, RuleMatchMode,
     ScheduledAttachmentMeta, ScheduledMessage, StorageStats, UpdateScheduledInput,
 };
 
@@ -201,6 +201,22 @@ impl MailStore {
             CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
                 DELETE FROM messages_fts WHERE message_id = old.id;
             END;
+            "#,
+            r#"
+            CREATE TABLE IF NOT EXISTS agent_audit_log (
+                id TEXT PRIMARY KEY,
+                session_id TEXT,
+                account_id TEXT,
+                message_id TEXT,
+                tool_name TEXT NOT NULL,
+                input_summary TEXT NOT NULL,
+                result_summary TEXT NOT NULL,
+                approved_by TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            "#,
+            r#"
+            CREATE INDEX IF NOT EXISTS idx_agent_audit_created ON agent_audit_log(created_at DESC);
             "#,
             r#"
             CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF subject, body_text ON messages BEGIN
@@ -1511,6 +1527,46 @@ fn make_snippet(body: &str) -> String {
     }
 }
 
+impl MailStore {
+    pub async fn record_agent_audit(&self, entry: &AgentAuditEntry) -> MailResult<()> {
+        sqlx::query(
+            r#"
+            INSERT INTO agent_audit_log
+                (id, session_id, account_id, message_id, tool_name, input_summary, result_summary, approved_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "#,
+        )
+        .bind(&entry.id)
+        .bind(&entry.session_id)
+        .bind(&entry.account_id)
+        .bind(&entry.message_id)
+        .bind(&entry.tool_name)
+        .bind(&entry.input_summary)
+        .bind(&entry.result_summary)
+        .bind(&entry.approved_by)
+        .bind(entry.created_at)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn list_agent_audit(&self, limit: i64) -> MailResult<Vec<AgentAuditEntry>> {
+        let rows = sqlx::query_as::<_, AgentAuditEntry>(
+            r#"
+            SELECT id, session_id, account_id, message_id, tool_name,
+                   input_summary, result_summary, approved_by, created_at
+            FROM agent_audit_log
+            ORDER BY created_at DESC
+            LIMIT ?
+            "#,
+        )
+        .bind(limit.clamp(1, 500))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1633,5 +1689,25 @@ mod tests {
         store.toggle_rule(&rule.id, false).await.unwrap();
         let rules = store.list_rules(&account.id).await.unwrap();
         assert!(!rules[0].enabled);
+    }
+    #[tokio::test]
+    async fn test_agent_audit_log() {
+        let store = MailStore::open_in_memory().await.unwrap();
+        let entry = AgentAuditEntry {
+            id: "audit-1".into(),
+            session_id: Some("sess-1".into()),
+            account_id: None,
+            message_id: None,
+            tool_name: "create_draft".into(),
+            input_summary: "{}".into(),
+            result_summary: "ok".into(),
+            approved_by: "agent".into(),
+            created_at: 1700000000,
+        };
+        store.record_agent_audit(&entry).await.unwrap();
+        let rows = store.list_agent_audit(10).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].tool_name, "create_draft");
+        assert_eq!(rows[0].approved_by, "agent");
     }
 }
