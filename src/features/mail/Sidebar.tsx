@@ -1,5 +1,6 @@
 import {
   Archive,
+  Bot,
   CalendarClock,
   CheckCheck,
   Clock,
@@ -26,6 +27,7 @@ import { AccountSwitcher } from "../../components/AccountSwitcher";
 import { AppLogo } from "../../components/AppLogo";
 import { Tooltip } from "../../components/Tooltip";
 import { tauriMailClient } from "../../providers/TauriMailClient";
+import { useAgentStore } from "../../store/agentStore";
 import { useMailStore } from "../../store/useMailStore";
 import type { FolderRole } from "../../types";
 
@@ -89,6 +91,7 @@ export function Sidebar() {
     markFolderAllRead,
   } = useMailStore();
 
+  const openAgentChat = useAgentStore((s) => s.openChat);
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [folderMenu, setFolderMenu] = useState<{
@@ -185,6 +188,20 @@ export function Sidebar() {
         >
           <PenSquare className="w-[18px] h-[18px] shrink-0" />
           {!sidebarCollapsed && <span>Compose</span>}
+        </button>
+      </MaybeTooltip>
+
+      {/* Agent */}
+      <MaybeTooltip show={sidebarCollapsed} label="Mail Agent (ACP)">
+        <button
+          onClick={() => openAgentChat()}
+          aria-label="Open mail agent"
+          className={`flex items-center justify-center gap-2 rounded-xl bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--text-primary)] font-medium text-xs hover:bg-[var(--bg-hover)] transition-all cursor-pointer ${
+            sidebarCollapsed ? "w-10 h-10 p-0" : "w-full py-2 px-3"
+          }`}
+        >
+          <Bot className="w-[18px] h-[18px] shrink-0" />
+          {!sidebarCollapsed && <span>Mail Agent</span>}
         </button>
       </MaybeTooltip>
 

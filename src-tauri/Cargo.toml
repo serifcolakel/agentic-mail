@@ -24,3 +24,5 @@ mail-rules = { path = "../crates/mail-rules" }
 mail-ws = { path = "../crates/mail-ws" }
 mail-sync = { path = "../crates/mail-sync" }
 mail-agent-api = { path = "../crates/mail-agent-api" }
+mail-agent-acp = { path = "../crates/mail-agent-acp" }
+async-trait.workspace = true

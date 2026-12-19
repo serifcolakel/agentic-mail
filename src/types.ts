@@ -240,3 +240,50 @@ export interface IntegrationItem {
   connected: boolean;
   scopes: string[];
 }
+
+export interface AgentInfo {
+  id: string;
+  name: string;
+  description: string;
+  installed: boolean;
+  status: "ready" | "not_installed" | "error" | string;
+  version: string | null;
+  command: string;
+  args: string[];
+  install_method: "npm" | "manual" | string;
+  install_url: string | null;
+  custom: boolean;
+  error: string | null;
+}
+
+export interface AgentSessionStart {
+  session_id: string;
+  modes: unknown;
+  config_options: unknown;
+  agent_capabilities: unknown;
+  session_meta: unknown;
+  mcp_enabled: boolean;
+}
+
+export interface AgentPermissionOption {
+  optionId: string;
+  name: string;
+  kind: string;
+}
+
+export type AgentEvent =
+  | {
+      type: "update";
+      session_id: string;
+      update: Record<string, unknown>;
+    }
+  | {
+      type: "permission";
+      request_id: string;
+      session_id: string;
+      tool_call: Record<string, unknown>;
+      options: AgentPermissionOption[];
+    }
+  | { type: "prompt_done"; session_id: string; stop_reason: string | null }
+  | { type: "exited"; session_id: string; message: string }
+  | { type: "error"; message: string };

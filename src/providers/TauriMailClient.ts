@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { MailClient } from "../lib/mailClient";
 import type {
   Account,
+  AgentInfo,
+  AgentSessionStart,
   ComposeAttachment,
   ComposeEmailInput,
   Contact,
@@ -92,6 +94,17 @@ export const tauriMailClient: MailClient = {
   simulateIncoming: (params) => invoke<MessageDetail>("simulate_incoming", params),
   getAgentConfig: () => invoke<SystemPromptConfig>("get_agent_config"),
   updateAgentConfig: (config) => invoke<SystemPromptConfig>("update_agent_config", { config }),
+
+  listAgents: () => invoke<AgentInfo[]>("list_agents"),
+  checkAgent: (agentId) => invoke<AgentInfo>("check_agent", { agentId }),
+  installAgent: (agentId) => invoke<AgentInfo>("install_agent", { agentId }),
+  startAgentSession: (agentId, cwd) =>
+    invoke<AgentSessionStart>("agent_session_start", { agentId, cwd: cwd ?? null }),
+  agentPrompt: (sessionId, text) => invoke("agent_prompt", { sessionId, text }),
+  agentCancel: (sessionId) => invoke<void>("agent_cancel", { sessionId }),
+  agentRespondPermission: (requestId, optionId) =>
+    invoke<void>("agent_respond_permission", { requestId, optionId }),
+  agentStopSession: (sessionId) => invoke<void>("agent_session_stop", { sessionId }),
   getStorageStats: () => invoke<StorageStats>("get_storage_stats"),
   vacuumDatabase: () => invoke<StorageStats>("vacuum_database"),
 };

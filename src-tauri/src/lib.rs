@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod commands;
 pub mod state;
 
@@ -58,7 +59,7 @@ pub fn run() {
                 (store, bus, ws_url)
             });
 
-            app.manage(AppState::new(store, bus, ws_url));
+            app.manage(AppState::new(store, bus, ws_url, data_dir.clone()));
 
             // Keep running in the background: closing the window hides it to
             // the tray so watchers/scheduler keep syncing and notifying.
@@ -176,6 +177,16 @@ pub fn run() {
             commands::update_agent_config,
             commands::get_storage_stats,
             commands::vacuum_database,
+            agent::list_agents,
+            agent::check_agent,
+            agent::install_agent,
+            agent::agent_session_start,
+            agent::agent_prompt,
+            agent::agent_cancel,
+            agent::agent_respond_permission,
+            agent::agent_set_mode,
+            agent::agent_set_config_option,
+            agent::agent_session_stop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running VeloxMail");

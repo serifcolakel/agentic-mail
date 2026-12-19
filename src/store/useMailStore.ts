@@ -18,7 +18,14 @@ import type {
 
 export type FilterTab = "all" | "unread" | "starred" | "attachments";
 export type SettingsTab =
-  "accounts" | "integrations" | "rules" | "appearance" | "storage" | "shortcuts" | "agent";
+  | "accounts"
+  | "integrations"
+  | "rules"
+  | "agents"
+  | "appearance"
+  | "storage"
+  | "shortcuts"
+  | "agent";
 
 interface ComposeState {
   open: boolean;

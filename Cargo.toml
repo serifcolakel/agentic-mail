@@ -6,6 +6,7 @@ members = [
     "crates/mail-ws",
     "crates/mail-sync",
     "crates/mail-agent-api",
+    "crates/mail-agent-acp",
     "src-tauri",
 ]
 

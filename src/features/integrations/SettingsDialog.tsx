@@ -1,5 +1,6 @@
 import {
   Bell,
+  Bot,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -33,6 +34,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Tooltip } from "../../components/Tooltip";
+import { AgentsSettings } from "../agent/AgentsSettings";
 import { PALETTES } from "../../lib/palette";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { type SettingsTab, useMailStore } from "../../store/useMailStore";
@@ -317,6 +319,7 @@ export function SettingsDialog() {
     { id: "accounts", label: "Mail Accounts", icon: <MailPlus className="w-4 h-4" /> },
     { id: "integrations", label: "Integrations", icon: <Plug className="w-4 h-4" /> },
     { id: "rules", label: "Rules Engine", icon: <Filter className="w-4 h-4" /> },
+    { id: "agents", label: "Agents", icon: <Bot className="w-4 h-4" /> },
     { id: "agent", label: "AI Auto-Reply", icon: <Sparkles className="w-4 h-4" /> },
     { id: "appearance", label: "Appearance", icon: <Settings className="w-4 h-4" /> },
     { id: "storage", label: "Storage", icon: <HardDrive className="w-4 h-4" /> },
@@ -964,6 +967,8 @@ export function SettingsDialog() {
                 </div>
               </div>
             )}
+
+            {settingsModal.tab === "agents" && <AgentsSettings />}
 
             {settingsModal.tab === "agent" && activeAgent && (
               <div className="flex flex-col gap-4">
