@@ -1,9 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import {
   Archive,
-  CheckCheck,
   CalendarClock,
+  CheckCheck,
   Clock,
   Download,
   FileText,
@@ -22,11 +20,13 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { AppLogo } from "../../components/AppLogo";
+import { type ReactNode, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { AccountSwitcher } from "../../components/AccountSwitcher";
+import { AppLogo } from "../../components/AppLogo";
 import { Tooltip } from "../../components/Tooltip";
-import { useMailStore } from "../../store/useMailStore";
 import { tauriMailClient } from "../../providers/TauriMailClient";
+import { useMailStore } from "../../store/useMailStore";
 import type { FolderRole } from "../../types";
 
 function FolderGlyph({ role }: { role: FolderRole }) {
@@ -226,7 +226,11 @@ export function Sidebar() {
         {folders.map((f) => {
           const isActive = virtualView === "none" && activeFolderId === f.id;
           return (
-            <MaybeTooltip key={f.id} show={sidebarCollapsed} label={`${f.name}${f.unread_count > 0 ? ` · ${f.unread_count} unread` : ""}`}>
+            <MaybeTooltip
+              key={f.id}
+              show={sidebarCollapsed}
+              label={`${f.name}${f.unread_count > 0 ? ` · ${f.unread_count} unread` : ""}`}
+            >
               <button
                 onClick={() => {
                   if (!isActive) setActiveFolder(f.id);
@@ -250,7 +254,9 @@ export function Sidebar() {
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <span className={`relative flex items-center ${sidebarCollapsed ? "" : "gap-2.5 min-w-0"}`}>
+                <span
+                  className={`relative flex items-center ${sidebarCollapsed ? "" : "gap-2.5 min-w-0"}`}
+                >
                   <FolderGlyph role={f.role} />
                   {!sidebarCollapsed && <span className="truncate">{f.name}</span>}
                 </span>
@@ -275,7 +281,9 @@ export function Sidebar() {
               if (virtualView !== "starred") setVirtualView("starred");
             }}
             className={`flex items-center rounded-xl text-xs transition-all duration-150 ${
-              sidebarCollapsed ? "w-10 h-10 mx-auto justify-center p-0" : "w-full justify-between px-2.5 py-2"
+              sidebarCollapsed
+                ? "w-10 h-10 mx-auto justify-center p-0"
+                : "w-full justify-between px-2.5 py-2"
             } ${
               virtualView === "starred"
                 ? "bg-[var(--bg-selected)] text-[var(--espresso)] font-semibold"
@@ -289,13 +297,18 @@ export function Sidebar() {
           </button>
         </MaybeTooltip>
 
-        <MaybeTooltip show={sidebarCollapsed} label={`Snoozed${snoozedCount > 0 ? ` · ${snoozedCount}` : ""}`}>
+        <MaybeTooltip
+          show={sidebarCollapsed}
+          label={`Snoozed${snoozedCount > 0 ? ` · ${snoozedCount}` : ""}`}
+        >
           <button
             onClick={() => {
               if (virtualView !== "snoozed") setVirtualView("snoozed");
             }}
             className={`flex items-center rounded-xl text-xs transition-all duration-150 ${
-              sidebarCollapsed ? "w-10 h-10 mx-auto justify-center p-0" : "w-full justify-between px-2.5 py-2"
+              sidebarCollapsed
+                ? "w-10 h-10 mx-auto justify-center p-0"
+                : "w-full justify-between px-2.5 py-2"
             } ${
               virtualView === "snoozed"
                 ? "bg-[var(--bg-selected)] text-[var(--espresso)] font-semibold"
@@ -323,7 +336,9 @@ export function Sidebar() {
           <button
             onClick={() => openScheduled()}
             className={`flex items-center rounded-xl text-xs transition-all duration-150 ${
-              sidebarCollapsed ? "w-10 h-10 mx-auto justify-center p-0" : "w-full justify-between px-2.5 py-2"
+              sidebarCollapsed
+                ? "w-10 h-10 mx-auto justify-center p-0"
+                : "w-full justify-between px-2.5 py-2"
             } text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]`}
           >
             <span className={`flex items-center ${sidebarCollapsed ? "" : "gap-2.5"}`}>
@@ -340,7 +355,9 @@ export function Sidebar() {
           <button
             onClick={() => openSettings("accounts")}
             className={`flex items-center rounded-xl text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors ${
-              sidebarCollapsed ? "w-10 h-10 mx-auto justify-center p-0" : "w-full gap-2.5 px-2.5 py-2"
+              sidebarCollapsed
+                ? "w-10 h-10 mx-auto justify-center p-0"
+                : "w-full gap-2.5 px-2.5 py-2"
             }`}
           >
             <Plus className="w-[18px] h-[18px] shrink-0" />
@@ -351,7 +368,9 @@ export function Sidebar() {
           <button
             onClick={() => openSettings("integrations")}
             className={`flex items-center rounded-xl text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors ${
-              sidebarCollapsed ? "w-10 h-10 mx-auto justify-center p-0" : "w-full gap-2.5 px-2.5 py-2"
+              sidebarCollapsed
+                ? "w-10 h-10 mx-auto justify-center p-0"
+                : "w-full gap-2.5 px-2.5 py-2"
             }`}
           >
             <Plug className="w-[18px] h-[18px] shrink-0" />
@@ -362,7 +381,9 @@ export function Sidebar() {
           <button
             onClick={() => openSettings("agent")}
             className={`flex items-center rounded-xl text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors ${
-              sidebarCollapsed ? "w-10 h-10 mx-auto justify-center p-0" : "w-full gap-2.5 px-2.5 py-2"
+              sidebarCollapsed
+                ? "w-10 h-10 mx-auto justify-center p-0"
+                : "w-full gap-2.5 px-2.5 py-2"
             }`}
           >
             <Sparkles className="w-[18px] h-[18px] shrink-0" />
@@ -373,7 +394,9 @@ export function Sidebar() {
           <button
             onClick={() => openSettings("appearance")}
             className={`flex items-center rounded-xl text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors ${
-              sidebarCollapsed ? "w-10 h-10 mx-auto justify-center p-0" : "w-full gap-2.5 px-2.5 py-2"
+              sidebarCollapsed
+                ? "w-10 h-10 mx-auto justify-center p-0"
+                : "w-full gap-2.5 px-2.5 py-2"
             }`}
           >
             <Settings className="w-[18px] h-[18px] shrink-0" />
@@ -432,7 +455,7 @@ export function Sidebar() {
               <CheckCheck className="w-3.5 h-3.5" /> Mark all as read
             </button>
           </div>,
-          document.body
+          document.body,
         )}
     </aside>
   );

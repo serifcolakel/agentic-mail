@@ -4,13 +4,13 @@ import type {
   Account,
   ComposeAttachment,
   ComposeEmailInput,
+  Contact,
   CreateAccountInput,
   CreateRuleInput,
   Folder,
   MailRule,
   MessageDetail,
   MessageSummary,
-  Contact,
   ScheduledMessage,
   StorageStats,
   SystemPromptConfig,
@@ -24,8 +24,7 @@ export const tauriMailClient: MailClient = {
   sendDesktopNotification: (title, body, messageId) =>
     invoke<void>("send_desktop_notification", { title, body, messageId: messageId ?? null }),
   saveAttachment: (attachmentId) => invoke<string>("save_attachment", { attachmentId }),
-  getAttachment: (attachmentId) =>
-    invoke<ComposeAttachment>("get_attachment", { attachmentId }),
+  getAttachment: (attachmentId) => invoke<ComposeAttachment>("get_attachment", { attachmentId }),
 
   listAccounts: () => invoke<Account[]>("list_accounts"),
   createAccount: (input: CreateAccountInput) => invoke<Account>("create_account", { input }),
@@ -57,15 +56,13 @@ export const tauriMailClient: MailClient = {
 
   searchMessages: (accountId, query) =>
     invoke<MessageSummary[]>("search_messages", { accountId, query }),
-  listThreadMessages: (threadId) =>
-    invoke<MessageSummary[]>("list_thread_messages", { threadId }),
+  listThreadMessages: (threadId) => invoke<MessageSummary[]>("list_thread_messages", { threadId }),
   listContacts: (accountId) => invoke<Contact[]>("list_contacts", { accountId }),
   createScheduledMessage: (input) =>
     invoke<ScheduledMessage>("create_scheduled_message", { input }),
   listScheduledMessages: (accountId) =>
     invoke<ScheduledMessage[]>("list_scheduled_messages", { accountId }),
-  getScheduledAttachments: (id) =>
-    invoke<ComposeAttachment[]>("get_scheduled_attachments", { id }),
+  getScheduledAttachments: (id) => invoke<ComposeAttachment[]>("get_scheduled_attachments", { id }),
   updateScheduledMessage: (input) =>
     invoke<ScheduledMessage>("update_scheduled_message", { input }),
   deleteScheduledMessage: (id, accountId) =>
@@ -80,8 +77,7 @@ export const tauriMailClient: MailClient = {
     invoke("set_messages_starred", { accountId, messageIds, isStarred }),
   moveMessages: (accountId, messageIds, targetFolderId) =>
     invoke("move_messages", { accountId, messageIds, targetFolderId }),
-  deleteMessages: (accountId, messageIds) =>
-    invoke("delete_messages", { accountId, messageIds }),
+  deleteMessages: (accountId, messageIds) => invoke("delete_messages", { accountId, messageIds }),
 
   sendMessage: (input: ComposeEmailInput) => invoke<MessageDetail>("send_message", { input }),
   saveDraft: (input: ComposeEmailInput) => invoke<MessageDetail>("save_draft_message", { input }),

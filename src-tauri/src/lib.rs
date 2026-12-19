@@ -62,8 +62,7 @@ pub fn run() {
 
             // Keep running in the background: closing the window hides it to
             // the tray so watchers/scheduler keep syncing and notifying.
-            let show_item =
-                MenuItem::with_id(app, "show", "Show VeloxMail", true, None::<&str>)?;
+            let show_item = MenuItem::with_id(app, "show", "Show VeloxMail", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit VeloxMail", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
             let _tray = TrayIconBuilder::with_id("velox-tray")

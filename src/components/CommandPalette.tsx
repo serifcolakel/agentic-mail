@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
 import { Command, Moon, PenSquare, Plug, RefreshCw, Search, Settings, Sun } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useMailStore } from "../store/useMailStore";
 
 export function CommandPalette() {
@@ -19,9 +19,7 @@ export function CommandPalette() {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const inInput =
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.isContentEditable;
+        target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();

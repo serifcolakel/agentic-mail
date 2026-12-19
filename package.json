@@ -10,11 +10,23 @@
     "url": "https://github.com/serifcolakel/agentic-mail.git"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "hooks:install": "sh scripts/install-git-hooks.sh",
+    "check:branch": "sh scripts/validate-branch-name.sh",
+    "check:commit": "sh scripts/validate-commit-msg.sh",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "check": "biome check .",
+    "test": "vitest",
+    "test:run": "vitest run"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.34",
@@ -27,13 +39,19 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.3.0",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.7.0",
+    "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.7.3",
-    "vite": "^6.1.0"
+    "vite": "^6.1.0",
+    "vitest": "^5.1.2"
   }
 }

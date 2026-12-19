@@ -1,9 +1,10 @@
-import { create } from "zustand";
 import { toast } from "sonner";
-import { tauriMailClient } from "../providers/TauriMailClient";
+import { create } from "zustand";
 import { applyPalette } from "../lib/palette";
+import { tauriMailClient } from "../providers/TauriMailClient";
 import type {
   Account,
+  CreateScheduledInput,
   Folder,
   IntegrationItem,
   MailEvent,
@@ -11,13 +12,13 @@ import type {
   MessageDetail,
   MessageSummary,
   ScheduledMessage,
-  CreateScheduledInput,
-  UpdateScheduledInput,
   SystemPromptConfig,
+  UpdateScheduledInput,
 } from "../types";
 
 export type FilterTab = "all" | "unread" | "starred" | "attachments";
-export type SettingsTab = "accounts" | "integrations" | "rules" | "appearance" | "storage" | "shortcuts" | "agent";
+export type SettingsTab =
+  "accounts" | "integrations" | "rules" | "appearance" | "storage" | "shortcuts" | "agent";
 
 interface ComposeState {
   open: boolean;
@@ -116,14 +117,62 @@ interface MailStore {
 }
 
 const DEFAULT_INTEGRATIONS: IntegrationItem[] = [
-  { id: "gcal", name: "Google Calendar", description: "Sync invites, RSVP inline, and check availability.", connected: true, scopes: ["calendar.events.readonly", "calendar.events"] },
-  { id: "gdrive", name: "Google Drive", description: "Attach large files and preview Drive links.", connected: false, scopes: ["drive.readonly", "drive.file"] },
-  { id: "slack", name: "Slack", description: "Forward threads to channels and get urgent alerts.", connected: false, scopes: ["chat:write", "channels:read"] },
-  { id: "notion", name: "Notion", description: "Clip emails directly into Notion databases.", connected: false, scopes: ["insert_content", "read_content"] },
-  { id: "linear", name: "Linear", description: "Turn bug reports & emails into Linear issues.", connected: true, scopes: ["issues:create", "read"] },
-  { id: "github", name: "GitHub", description: "Link PR notifications and review statuses.", connected: true, scopes: ["notifications", "repo:status"] },
-  { id: "zoom", name: "Zoom", description: "Insert instant meeting links inside Compose.", connected: false, scopes: ["meeting:write"] },
-  { id: "webhook", name: "Custom Webhook", description: "POST incoming mail events to your own endpoint.", connected: false, scopes: ["events:mail.received", "events:rule.matched"] },
+  {
+    id: "gcal",
+    name: "Google Calendar",
+    description: "Sync invites, RSVP inline, and check availability.",
+    connected: true,
+    scopes: ["calendar.events.readonly", "calendar.events"],
+  },
+  {
+    id: "gdrive",
+    name: "Google Drive",
+    description: "Attach large files and preview Drive links.",
+    connected: false,
+    scopes: ["drive.readonly", "drive.file"],
+  },
+  {
+    id: "slack",
+    name: "Slack",
+    description: "Forward threads to channels and get urgent alerts.",
+    connected: false,
+    scopes: ["chat:write", "channels:read"],
+  },
+  {
+    id: "notion",
+    name: "Notion",
+    description: "Clip emails directly into Notion databases.",
+    connected: false,
+    scopes: ["insert_content", "read_content"],
+  },
+  {
+    id: "linear",
+    name: "Linear",
+    description: "Turn bug reports & emails into Linear issues.",
+    connected: true,
+    scopes: ["issues:create", "read"],
+  },
+  {
+    id: "github",
+    name: "GitHub",
+    description: "Link PR notifications and review statuses.",
+    connected: true,
+    scopes: ["notifications", "repo:status"],
+  },
+  {
+    id: "zoom",
+    name: "Zoom",
+    description: "Insert instant meeting links inside Compose.",
+    connected: false,
+    scopes: ["meeting:write"],
+  },
+  {
+    id: "webhook",
+    name: "Custom Webhook",
+    description: "POST incoming mail events to your own endpoint.",
+    connected: false,
+    scopes: ["events:mail.received", "events:rule.matched"],
+  },
 ];
 
 function applyThemeClass(theme: "light" | "dark") {
@@ -269,8 +318,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
                       });
                     }
                     if (get().desktopNotifications) {
-                      const title =
-                        count === 1 ? `New mail from ${from}` : `${count} new messages`;
+                      const title = count === 1 ? `New mail from ${from}` : `${count} new messages`;
                       const body = count === 1 ? subject : "You have new mail";
                       tauriMailClient
                         .sendDesktopNotification(title, body, firstId || undefined)
@@ -346,10 +394,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     try {
       if (searchQuery.trim().length > 0) {
         // Backend understands operators (from:, is:unread, has:attachment, ...).
-        const messages = await tauriMailClient.searchMessages(
-          activeAccountId,
-          searchQuery.trim()
-        );
+        const messages = await tauriMailClient.searchMessages(activeAccountId, searchQuery.trim());
         set({ messages, loadingMessages: false, hasMoreMessages: false });
       } else {
         const messages = await tauriMailClient.listMessages({
@@ -382,12 +427,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       hasMoreMessages,
       messages,
     } = get();
-    if (
-      !activeAccountId ||
-      loadingMore ||
-      !hasMoreMessages ||
-      searchQuery.trim().length > 0
-    ) {
+    if (!activeAccountId || loadingMore || !hasMoreMessages || searchQuery.trim().length > 0) {
       return;
     }
     set({ loadingMore: true });
@@ -448,7 +488,10 @@ export const useMailStore = create<MailStore>((set, get) => ({
     if (!detail.is_read && activeAccountId) {
       await tauriMailClient.setMessagesRead(activeAccountId, [messageId], true);
       set((s) => ({
-        activeMessage: s.activeMessage?.id === messageId ? { ...s.activeMessage, is_read: true } : s.activeMessage,
+        activeMessage:
+          s.activeMessage?.id === messageId
+            ? { ...s.activeMessage, is_read: true }
+            : s.activeMessage,
         messages: s.messages.map((m) => (m.id === messageId ? { ...m, is_read: true } : m)),
       }));
     }
@@ -732,7 +775,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
   toggleIntegration: (id) =>
     set((s) => ({
       integrations: s.integrations.map((it) =>
-        it.id === id ? { ...it, connected: !it.connected } : it
+        it.id === id ? { ...it, connected: !it.connected } : it,
       ),
     })),
 

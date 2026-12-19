@@ -1,12 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
 import {
   Bell,
   CalendarDays,
   Check,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
-  ExternalLink,
   Filter,
   GitBranch,
   HardDrive,
@@ -20,23 +19,30 @@ import {
   Palette,
   PenLine,
   Plug,
+  Send,
   Settings,
   ShieldAlert,
   Sparkles,
   StickyNote,
-  Send,
   Sun,
   Trash2,
   Video,
   Webhook,
   X,
 } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { useMailStore, type SettingsTab } from "../../store/useMailStore";
-import { PALETTES } from "../../lib/palette";
 import { Tooltip } from "../../components/Tooltip";
+import { PALETTES } from "../../lib/palette";
 import { tauriMailClient } from "../../providers/TauriMailClient";
-import type { RuleAction, RuleField, RuleOperator, StorageStats, SystemPromptConfig } from "../../types";
+import { type SettingsTab, useMailStore } from "../../store/useMailStore";
+import type {
+  RuleAction,
+  RuleField,
+  RuleOperator,
+  StorageStats,
+  SystemPromptConfig,
+} from "../../types";
 
 type ProviderPresetId = "gmail" | "outlook" | "icloud" | "yahoo" | "custom" | "demo";
 
@@ -278,8 +284,8 @@ export function SettingsDialog() {
   const notifGuidance = isMac
     ? "System Settings → Notifications → VeloxMail → Allow Notifications."
     : isWindows
-    ? "Settings → System → Notifications → turn on notifications for VeloxMail."
-    : "Enable notifications for VeloxMail in your system settings.";
+      ? "Settings → System → Notifications → turn on notifications for VeloxMail."
+      : "Enable notifications for VeloxMail in your system settings.";
 
   const handleOpenNotificationSettings = async () => {
     try {
@@ -323,7 +329,7 @@ export function SettingsDialog() {
       try {
         await tauriMailClient.sendDesktopNotification(
           "VeloxMail",
-          "Desktop notifications enabled."
+          "Desktop notifications enabled.",
         );
       } catch {
         // OS may still prompt for permission the first time.
@@ -336,7 +342,7 @@ export function SettingsDialog() {
     try {
       await tauriMailClient.sendDesktopNotification(
         "VeloxMail",
-        "Desktop notifications are working."
+        "Desktop notifications are working.",
       );
     } catch (err) {
       toast.error(`Could not send notification: ${err}`);
@@ -582,7 +588,7 @@ export function SettingsDialog() {
                         onClick={() =>
                           tauriMailClient.openAuthWindow(
                             preset.authUrl!,
-                            `${preset.label} — App Password`
+                            `${preset.label} — App Password`,
                           )
                         }
                         className="self-start px-3 py-1.5 rounded-lg bg-[var(--espresso)] text-[var(--accent-fg)] font-medium flex items-center gap-1.5 cursor-pointer hover:opacity-95"
@@ -640,7 +646,11 @@ export function SettingsDialog() {
                             aria-label={showPass ? "Hide password" : "Show password"}
                             className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
                           >
-                            {showPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            {showPass ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
                           </button>
                         </div>
                       </div>
@@ -695,8 +705,8 @@ export function SettingsDialog() {
             {settingsModal.tab === "integrations" && (
               <div className="flex flex-col gap-3">
                 <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                  Connect your tools to VeloxMail. Connected services can react to incoming mail
-                  and share context with the composer and AI agent.
+                  Connect your tools to VeloxMail. Connected services can react to incoming mail and
+                  share context with the composer and AI agent.
                 </p>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -1077,10 +1087,26 @@ export function SettingsDialog() {
                     <Palette className="w-3.5 h-3.5" /> Theme
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    {([
-                      { id: "light", label: "Paper & Coffee", icon: <Sun className="w-3.5 h-3.5" />, bg: "#FBF8F4", panel: "#FFFFFF", accent: "#A47C5B" },
-                      { id: "dark", label: "Deep Cocoa", icon: <Moon className="w-3.5 h-3.5" />, bg: "#1F1915", panel: "#342A23", accent: "#C49A76" },
-                    ] as const).map((t) => {
+                    {(
+                      [
+                        {
+                          id: "light",
+                          label: "Paper & Coffee",
+                          icon: <Sun className="w-3.5 h-3.5" />,
+                          bg: "#FBF8F4",
+                          panel: "#FFFFFF",
+                          accent: "#A47C5B",
+                        },
+                        {
+                          id: "dark",
+                          label: "Deep Cocoa",
+                          icon: <Moon className="w-3.5 h-3.5" />,
+                          bg: "#1F1915",
+                          panel: "#342A23",
+                          accent: "#C49A76",
+                        },
+                      ] as const
+                    ).map((t) => {
                       const selected = theme === t.id;
                       return (
                         <button
@@ -1097,11 +1123,23 @@ export function SettingsDialog() {
                             style={{ background: t.bg }}
                           >
                             <div className="flex gap-1">
-                              <div className="w-1/4 h-full rounded-md" style={{ background: t.panel }} />
+                              <div
+                                className="w-1/4 h-full rounded-md"
+                                style={{ background: t.panel }}
+                              />
                               <div className="flex-1 flex flex-col gap-1">
-                                <div className="h-2 rounded-full" style={{ background: t.accent, opacity: 0.85 }} />
-                                <div className="h-1.5 rounded-full w-3/4" style={{ background: t.accent, opacity: 0.35 }} />
-                                <div className="h-1.5 rounded-full w-1/2" style={{ background: t.accent, opacity: 0.25 }} />
+                                <div
+                                  className="h-2 rounded-full"
+                                  style={{ background: t.accent, opacity: 0.85 }}
+                                />
+                                <div
+                                  className="h-1.5 rounded-full w-3/4"
+                                  style={{ background: t.accent, opacity: 0.35 }}
+                                />
+                                <div
+                                  className="h-1.5 rounded-full w-1/2"
+                                  style={{ background: t.accent, opacity: 0.25 }}
+                                />
                               </div>
                             </div>
                           </div>

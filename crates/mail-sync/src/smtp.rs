@@ -130,7 +130,9 @@ pub async fn send_email(
 
     // If this was a draft, remove the draft
     if let Some(ref draft_id) = input.draft_id {
-        let _ = store.delete_messages(&account.id, &[draft_id.clone()]).await;
+        let _ = store
+            .delete_messages(&account.id, std::slice::from_ref(draft_id))
+            .await;
     }
 
     let msg_id = Uuid::new_v4().to_string();
@@ -244,6 +246,8 @@ pub async fn save_draft(
 async fn sqlx_delete_draft(store: &MailStore, draft_id: &str) -> MailResult<()> {
     // Move to trash or delete directly if in drafts
     let msg = store.get_message(draft_id).await?;
-    store.delete_messages(&msg.account_id, &[draft_id.to_string()]).await?;
+    store
+        .delete_messages(&msg.account_id, &[draft_id.to_string()])
+        .await?;
     Ok(())
 }

@@ -21,7 +21,10 @@ use uuid::Uuid;
 const BACKFILL_LIMIT: u32 = 200;
 
 fn clean_msg_id(s: &str) -> String {
-    s.trim().trim_start_matches('<').trim_end_matches('>').to_string()
+    s.trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .to_string()
 }
 
 /// Installs the ring crypto provider as the process-wide rustls default.
@@ -234,7 +237,11 @@ async fn store_fetched_message(
         date_ts,
         is_read: is_seen,
         is_starred: is_flagged,
-        labels: if spam { vec!["junk".to_string()] } else { vec![] },
+        labels: if spam {
+            vec!["junk".to_string()]
+        } else {
+            vec![]
+        },
         attachments,
     };
 
@@ -243,7 +250,9 @@ async fn store_fetched_message(
         if announce {
             bus.publish(MailEvent::NewMessage {
                 account_id: account.id.clone(),
-                folder_id: report.moved_to_folder.unwrap_or_else(|| detail.folder_id.clone()),
+                folder_id: report
+                    .moved_to_folder
+                    .unwrap_or_else(|| detail.folder_id.clone()),
                 message_id: detail.id.clone(),
                 subject,
                 from_addr,
@@ -364,15 +373,7 @@ async fn sync_folder_core(
             }
             for fetch in fetches {
                 if store_fetched_message(
-                    store,
-                    bus,
-                    account,
-                    &folder.id,
-                    spam_id,
-                    &rules,
-                    &parser,
-                    fetch,
-                    false,
+                    store, bus, account, &folder.id, spam_id, &rules, &parser, fetch, false,
                 )
                 .await?
                 {
@@ -491,7 +492,10 @@ pub async fn sync_imap_account(
     let inbox = store
         .get_folder_by_role(&account.id, FolderRole::Inbox)
         .await?;
-    let spam = store.get_folder_by_role(&account.id, FolderRole::Spam).await.ok();
+    let spam = store
+        .get_folder_by_role(&account.id, FolderRole::Spam)
+        .await
+        .ok();
     sync_folder_core(store, bus, account, &inbox, spam.as_ref(), false).await
 }
 
@@ -507,7 +511,10 @@ pub async fn sync_imap_full(
     let inbox = store
         .get_folder_by_role(&account.id, FolderRole::Inbox)
         .await?;
-    let spam = store.get_folder_by_role(&account.id, FolderRole::Spam).await.ok();
+    let spam = store
+        .get_folder_by_role(&account.id, FolderRole::Spam)
+        .await
+        .ok();
     sync_folder_core(store, bus, account, &inbox, spam.as_ref(), true).await
 }
 
@@ -523,7 +530,10 @@ pub async fn sync_folder_by_id(
     }
     let folder = store.get_folder(&account.id, folder_id).await?;
     let spam = if folder.role == FolderRole::Inbox {
-        store.get_folder_by_role(&account.id, FolderRole::Spam).await.ok()
+        store
+            .get_folder_by_role(&account.id, FolderRole::Spam)
+            .await
+            .ok()
     } else {
         None
     };
@@ -540,7 +550,10 @@ pub async fn sync_account_folders(
         return Ok(0);
     }
     let folders = store.list_folders(&account.id).await?;
-    let spam = store.get_folder_by_role(&account.id, FolderRole::Spam).await.ok();
+    let spam = store
+        .get_folder_by_role(&account.id, FolderRole::Spam)
+        .await
+        .ok();
     let mut total = 0usize;
     for folder in folders {
         let spam_ref = if folder.role == FolderRole::Inbox {

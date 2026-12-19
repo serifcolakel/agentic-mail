@@ -1,9 +1,9 @@
+import { Check, ChevronDown, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { useMailStore } from "../store/useMailStore";
 import { tauriMailClient } from "../providers/TauriMailClient";
+import { useMailStore } from "../store/useMailStore";
 import { Tooltip } from "./Tooltip";
 
 function initials(name: string): string {
@@ -24,10 +24,7 @@ export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (
-        !rootRef.current?.contains(target) &&
-        !popRef.current?.contains(target)
-      ) {
+      if (!rootRef.current?.contains(target) && !popRef.current?.contains(target)) {
         setOpen(false);
         setConfirmDelete(false);
       }
@@ -99,7 +96,11 @@ export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
   const menu = (
     <div
       ref={popRef}
-      style={compact && popPos ? { position: "fixed", left: popPos.x, top: popPos.y, width: 260 } : undefined}
+      style={
+        compact && popPos
+          ? { position: "fixed", left: popPos.x, top: popPos.y, width: 260 }
+          : undefined
+      }
       className={
         compact
           ? "z-[9999] glass-modal rounded-xl p-1 shadow-xl overflow-hidden"

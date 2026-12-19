@@ -27,14 +27,7 @@ export interface CreateAccountInput {
   use_tls: boolean;
 }
 
-export type FolderRole =
-  | "inbox"
-  | "sent"
-  | "drafts"
-  | "archive"
-  | "spam"
-  | "trash"
-  | "custom";
+export type FolderRole = "inbox" | "sent" | "drafts" | "archive" | "spam" | "trash" | "custom";
 
 export interface Folder {
   id: string;
@@ -205,10 +198,25 @@ export interface SystemPromptConfig {
 }
 
 export type MailEvent =
-  | { type: "new_message"; payload: { account_id: string; folder_id: string; message_id: string; subject: string; from_addr: string } }
-  | { type: "messages_updated"; payload: { account_id: string; message_ids: string[]; action: string } }
+  | {
+      type: "new_message";
+      payload: {
+        account_id: string;
+        folder_id: string;
+        message_id: string;
+        subject: string;
+        from_addr: string;
+      };
+    }
+  | {
+      type: "messages_updated";
+      payload: { account_id: string; message_ids: string[]; action: string };
+    }
   | { type: "folder_updated"; payload: { account_id: string; folder_id: string } }
-  | { type: "rule_executed"; payload: { account_id: string; rule_ids: string[]; message_id: string } }
+  | {
+      type: "rule_executed";
+      payload: { account_id: string; rule_ids: string[]; message_id: string };
+    }
   | { type: "sync_status"; payload: { account_id: string; status: string; detail?: string | null } }
   | { type: "agent_event"; payload: { account_id: string; message_id: string; summary: string } }
   | { type: "scheduled_updated"; payload: { account_id: string } }

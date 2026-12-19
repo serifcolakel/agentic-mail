@@ -15,6 +15,7 @@ impl AccountKind {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
             "imap_smtp" => AccountKind::ImapSmtp,
@@ -79,6 +80,7 @@ impl FolderRole {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s {
             "inbox" => FolderRole::Inbox,

@@ -1,60 +1,60 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #FBF8F4;
+  --bg-canvas: #fbf8f4;
   --bg-surface: rgba(255, 255, 255, 0.62);
-  --bg-surface-strong: rgba(255, 255, 255, 0.80);
+  --bg-surface-strong: rgba(255, 255, 255, 0.8);
   --bg-elevated: rgba(255, 255, 255, 0.88);
   --bg-hover: rgba(164, 124, 91, 0.09);
   --bg-selected: rgba(164, 124, 91, 0.14);
   --bg-unread: rgba(234, 223, 211, 0.42);
-  --sand: #EADFD3;
-  --latte: #D9C4AE;
-  --mocha: #A47C5B;
-  --espresso: #5A4636;
-  --text-primary: #3D2E22;
-  --text-secondary: #7A6858;
-  --text-muted: #9B8A7A;
+  --sand: #eadfd3;
+  --latte: #d9c4ae;
+  --mocha: #a47c5b;
+  --espresso: #5a4636;
+  --text-primary: #3d2e22;
+  --text-secondary: #7a6858;
+  --text-muted: #9b8a7a;
   --border-glass: rgba(255, 255, 255, 0.65);
   --border-ring: rgba(90, 70, 54, 0.11);
   --shadow-glass: 0 18px 48px -12px rgba(90, 70, 54, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.75);
   --blob-1: rgba(217, 196, 174, 0.55);
   --blob-2: rgba(234, 223, 211, 0.75);
   --blob-3: rgba(164, 124, 91, 0.18);
-  --accent: #A47C5B;
-  --accent-strong: #5A4636;
-  --accent-fg: #FBF8F4;
-  --danger: #B44B3E;
-  --success: #4E7A5B;
+  --accent: #a47c5b;
+  --accent-strong: #5a4636;
+  --accent-fg: #fbf8f4;
+  --danger: #b44b3e;
+  --success: #4e7a5b;
   color-scheme: light;
 }
 
 .dark {
-  --bg-canvas: #1F1915;
+  --bg-canvas: #1f1915;
   --bg-surface: rgba(42, 34, 29, 0.62);
   --bg-surface-strong: rgba(48, 38, 32, 0.82);
-  --bg-elevated: rgba(54, 43, 36, 0.90);
+  --bg-elevated: rgba(54, 43, 36, 0.9);
   --bg-hover: rgba(217, 196, 174, 0.08);
   --bg-selected: rgba(164, 124, 91, 0.22);
   --bg-unread: rgba(164, 124, 91, 0.14);
-  --sand: #342A23;
-  --latte: #4C3D33;
-  --mocha: #C49A76;
-  --espresso: #F3EAE1;
-  --text-primary: #F3EAE1;
-  --text-secondary: #B9A798;
-  --text-muted: #8C7A6B;
+  --sand: #342a23;
+  --latte: #4c3d33;
+  --mocha: #c49a76;
+  --espresso: #f3eae1;
+  --text-primary: #f3eae1;
+  --text-secondary: #b9a798;
+  --text-muted: #8c7a6b;
   --border-glass: rgba(255, 255, 255, 0.09);
   --border-ring: rgba(234, 223, 211, 0.08);
   --shadow-glass: 0 20px 52px -12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   --blob-1: rgba(164, 124, 91, 0.16);
   --blob-2: rgba(90, 70, 54, 0.28);
-  --blob-3: rgba(196, 154, 118, 0.10);
-  --accent: #C49A76;
-  --accent-strong: #D9C4AE;
-  --accent-fg: #1F1915;
-  --danger: #E07A6D;
-  --success: #7FB08C;
+  --blob-3: rgba(196, 154, 118, 0.1);
+  --accent: #c49a76;
+  --accent-strong: #d9c4ae;
+  --accent-fg: #1f1915;
+  --danger: #e07a6d;
+  --success: #7fb08c;
   color-scheme: dark;
 }
 
@@ -72,7 +72,8 @@ body,
   overflow: hidden;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: "Inter", "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font-family:
+    "Inter", "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -101,7 +102,9 @@ body,
   backdrop-filter: blur(22px) saturate(170%);
   -webkit-backdrop-filter: blur(22px) saturate(170%);
   border: 1px solid var(--border-glass);
-  box-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--border-ring);
+  box-shadow:
+    0 10px 30px -8px rgba(0, 0, 0, 0.25),
+    0 0 0 1px var(--border-ring);
 }
 
 /* Warm thin scrollbars */
@@ -147,7 +150,9 @@ input[type="time"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
@@ -155,24 +160,42 @@ input[type="time"] {
 
 /* Soft intro / splash */
 @keyframes velox-fade-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 .velox-fade-in {
   animation: velox-fade-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes velox-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.045); }
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
 }
 .velox-breathe {
   animation: velox-breathe 2.6s ease-in-out infinite;
 }
 
 @keyframes velox-dot {
-  0%, 100% { opacity: 0.25; transform: translateY(0); }
-  50% { opacity: 1; transform: translateY(-3px); }
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
 }
 .velox-dot {
   animation: velox-dot 1.15s ease-in-out infinite;

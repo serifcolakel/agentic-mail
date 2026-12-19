@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 type Side = "top" | "bottom" | "right" | "left";
@@ -57,19 +57,19 @@ export function Tooltip({
     side === "top"
       ? "translate(-50%, -100%)"
       : side === "bottom"
-      ? "translate(-50%, 0)"
-      : side === "right"
-      ? "translate(0, -50%)"
-      : "translate(-100%, -50%)";
+        ? "translate(-50%, 0)"
+        : side === "right"
+          ? "translate(0, -50%)"
+          : "translate(-100%, -50%)";
 
   const arrowStyle: CSSProperties =
     side === "top"
       ? { bottom: -3, left: "50%", transform: "translateX(-50%)" }
       : side === "bottom"
-      ? { top: -3, left: "50%", transform: "translateX(-50%)" }
-      : side === "right"
-      ? { left: -3, top: "50%", transform: "translateY(-50%)" }
-      : { right: -3, top: "50%", transform: "translateY(-50%)" };
+        ? { top: -3, left: "50%", transform: "translateX(-50%)" }
+        : side === "right"
+          ? { left: -3, top: "50%", transform: "translateY(-50%)" }
+          : { right: -3, top: "50%", transform: "translateY(-50%)" };
 
   return (
     <span
@@ -95,7 +95,7 @@ export function Tooltip({
             />
             {label}
           </span>,
-          document.body
+          document.body,
         )}
     </span>
   );
