@@ -569,34 +569,32 @@ impl MailStore {
         limit: i64,
         offset: i64,
     ) -> MailResult<Vec<MessageSummary>> {
-        let mut query = String::from(
+        let mut builder: QueryBuilder<Sqlite> = QueryBuilder::new(
             r#"
             SELECT id, account_id, folder_id, thread_id, message_id_header,
                    from_name, from_addr, to_addrs_json, subject, snippet,
                    date_ts, is_read, is_starred, has_attachments, labels_json
             FROM messages
-            WHERE account_id = ?
-            "#,
+            WHERE account_id = "#,
         );
+        builder.push_bind(account_id);
 
-        if folder_id.is_some() {
-            query.push_str(" AND folder_id = ?");
+        if let Some(fid) = folder_id {
+            builder.push(" AND folder_id = ").push_bind(fid);
         }
         if starred_only {
-            query.push_str(" AND is_starred = 1");
+            builder.push(" AND is_starred = 1");
         }
         if unread_only {
-            query.push_str(" AND is_read = 0");
+            builder.push(" AND is_read = 0");
         }
-        query.push_str(" ORDER BY date_ts DESC LIMIT ? OFFSET ?");
+        builder
+            .push(" ORDER BY date_ts DESC LIMIT ")
+            .push_bind(limit)
+            .push(" OFFSET ")
+            .push_bind(offset);
 
-        let mut q = sqlx::query(&query).bind(account_id);
-        if let Some(fid) = folder_id {
-            q = q.bind(fid);
-        }
-        q = q.bind(limit).bind(offset);
-
-        let rows = q.fetch_all(&self.pool).await?;
+        let rows = builder.build().fetch_all(&self.pool).await?;
         Ok(rows.into_iter().map(|r| row_to_summary(&r)).collect())
     }
 
