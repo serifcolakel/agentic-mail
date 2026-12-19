@@ -8,11 +8,11 @@ viewer, and streams updates to the UI over a WebSocket hub.
 
 ## Screenshots
 
-![VeloxMail inbox](docs/screenshots/veloxmail-inbox-light.png)
+![VeloxMail dashboard](docs/screenshots/dashboard-first.png)
 
-> Personal details (account email, sender names, message content) are blurred for privacy.
-> More screenshots (dark theme, compose, scheduled mail, settings) can be added under
-> [`docs/screenshots/`](docs/screenshots/).
+![VeloxMail dashboard — message view](docs/screenshots/dashboard-second.png)
+
+> Personal details are blurred for privacy.
 
 ## Features
 
