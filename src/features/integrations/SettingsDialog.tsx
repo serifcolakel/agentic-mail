@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { Select } from "../../components/Select";
 import { Tooltip } from "../../components/Tooltip";
 import { useAgentStore } from "../../store/agentStore";
 import { AgentsSettings } from "../agent/AgentsSettings";
@@ -997,21 +998,17 @@ export function SettingsDialog() {
                   title="ACP Agent"
                   description="Agent used to process incoming mail (install/manage in Settings → Agents)."
                 >
-                  <select
+                  <Select
                     value={activeAgent.agent_id ?? ""}
                     onChange={(e) =>
                       setAgentDraft({ ...activeAgent, agent_id: e.target.value || null })
                     }
-                    className="rounded-lg px-2 py-1.5 text-xs bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--text-primary)]"
-                  >
-                    <option value="">Not selected</option>
-                    {agents.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                        {a.status === "ready" ? "" : " (not installed)"}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Not selected"
+                    options={agents.map((a) => ({
+                      value: a.id,
+                      label: `${a.name}${a.status === "ready" ? "" : " (not installed)"}`,
+                    }))}
+                  />
                 </SettingRow>
 
                 <SettingRow
@@ -1019,22 +1016,22 @@ export function SettingsDialog() {
                   title="Permission policy"
                   description="Ask: approve agent actions in chat. Auto: auto-approve allow_once and log to audit."
                 >
-                  <select
+                  <Select
                     value={activeAgent.permission_policy === "auto" ? "auto" : "ask"}
                     onChange={(e) =>
                       setAgentDraft({ ...activeAgent, permission_policy: e.target.value })
                     }
-                    className="rounded-lg px-2 py-1.5 text-xs bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--text-primary)]"
-                  >
-                    <option value="ask">Ask</option>
-                    <option value="auto">Auto</option>
-                  </select>
+                    options={[
+                      { value: "ask", label: "Ask" },
+                      { value: "auto", label: "Auto" },
+                    ]}
+                  />
                 </SettingRow>
 
                 <SettingRow
                   icon={<Sparkles className="w-4 h-4" />}
                   title="Enable Agentic Auto-Reply"
-                  description="Standby until an LLM provider is attached. The agent can draft or send replies."
+                  description="When enabled with an installed ACP agent selected, incoming mail is processed by the agent and drafted for review."
                 >
                   <Toggle
                     checked={activeAgent.enabled}

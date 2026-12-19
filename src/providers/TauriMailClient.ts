@@ -110,6 +110,9 @@ export const tauriMailClient: MailClient = {
   agentRespondPermission: (requestId, optionId) =>
     invoke<void>("agent_respond_permission", { requestId, optionId }),
   agentStopSession: (sessionId) => invoke<void>("agent_session_stop", { sessionId }),
+  agentSetMode: (sessionId, modeId) => invoke("agent_set_mode", { sessionId, modeId }),
+  agentSetConfigOption: (sessionId, configId, value) =>
+    invoke("agent_set_config_option", { sessionId, configId, value }),
   listAgentAudit: (limit) =>
     invoke<AgentAuditEntry[]>("list_agent_audit", { limit: limit ?? null }),
   getStorageStats: () => invoke<StorageStats>("get_storage_stats"),

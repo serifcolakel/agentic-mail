@@ -258,11 +258,38 @@ export interface AgentInfo {
   error: string | null;
 }
 
+export interface AgentConfigOptionValue {
+  value: string;
+  name?: string;
+  description?: string;
+}
+
+export interface AgentConfigOption {
+  id: string;
+  name?: string;
+  description?: string;
+  category?: string;
+  type?: string;
+  currentValue?: string;
+  options?: AgentConfigOptionValue[];
+}
+
+export interface AgentMode {
+  id: string;
+  name?: string;
+  description?: string;
+}
+
+export interface AgentModes {
+  currentModeId?: string;
+  availableModes?: AgentMode[];
+}
+
 export interface AgentSessionStart {
   session_id: string;
   resumed?: boolean;
-  modes: unknown;
-  config_options: unknown;
+  modes: AgentModes | null;
+  config_options: AgentConfigOption[] | null;
   agent_capabilities: unknown;
   session_meta: unknown;
   mcp_enabled: boolean;

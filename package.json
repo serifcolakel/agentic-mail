@@ -2,7 +2,7 @@
   "name": "veloxmail",
   "private": true,
   "version": "0.1.0",
-  "description": "VeloxMail \u2014 a fast, local-first desktop mail client built with Tauri and Rust.",
+  "description": "VeloxMail — a fast, local-first desktop mail client built with Tauri and Rust.",
   "author": "Serif COLAKEL <serifcolakel0@gmail.com>",
   "license": "MIT",
   "repository": {
@@ -34,7 +34,9 @@
     "lucide-react": "^1.93.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
     "react-resizable-panels": "^4.27.4",
+    "remark-gfm": "^4.0.1",
     "sonner": "^2.0.8",
     "zustand": "^5.1.0"
   },

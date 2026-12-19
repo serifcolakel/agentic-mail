@@ -217,18 +217,46 @@ async fn dispatch_tool(
                 .map_err(|e| e.to_string())?;
             serde_json::to_value(folders).map_err(|e| e.to_string())
         }
+        "list_recent_messages" => {
+            let account_id = str_arg(&args, "account_id")?;
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(20)
+                .clamp(1, 50);
+            let unread_only = args
+                .get("unread_only")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let messages = store
+                .list_messages(account_id, None, false, unread_only, limit, 0)
+                .await
+                .map_err(|e| e.to_string())?;
+            serde_json::to_value(messages).map_err(|e| e.to_string())
+        }
         "search_messages" => {
             let account_id = str_arg(&args, "account_id")?;
-            let query = str_arg(&args, "query")?;
             let limit = args
                 .get("limit")
                 .and_then(|v| v.as_i64())
                 .unwrap_or(10)
                 .clamp(1, 50);
-            let messages = store
-                .search_messages(account_id, query, limit)
-                .await
-                .map_err(|e| e.to_string())?;
+            let query = args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            let messages = if query.is_empty() || query == "*" {
+                store
+                    .list_messages(account_id, None, false, false, limit, 0)
+                    .await
+                    .map_err(|e| e.to_string())?
+            } else {
+                store
+                    .search_messages(account_id, query, limit)
+                    .await
+                    .map_err(|e| e.to_string())?
+            };
             serde_json::to_value(messages).map_err(|e| e.to_string())
         }
         "get_message" => {

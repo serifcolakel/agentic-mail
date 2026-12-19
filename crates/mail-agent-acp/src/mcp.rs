@@ -79,8 +79,22 @@ pub fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "list_recent_messages",
+            "description": "List the most recent messages in an account across folders, newest first. Use this for overviews like 'check my mail' or 'what is new' instead of searching random words.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "account_id": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 },
+                    "unread_only": { "type": "boolean", "default": false }
+                },
+                "required": ["account_id"],
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "search_messages",
-            "description": "Search messages in an account using full-text search. Returns summaries with ids, senders, subjects, snippets and dates.",
+            "description": "Full-text search messages in an account. Pass a real keyword query; an empty query or \"*\" returns the most recent messages. Returns summaries with ids, senders, subjects, snippets and dates.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -319,7 +333,8 @@ async fn handle_connection(
             Ok(json!({
                 "protocolVersion": protocol,
                 "capabilities": { "tools": {} },
-                "serverInfo": { "name": "veloxmail", "version": env!("CARGO_PKG_VERSION") }
+                "serverInfo": { "name": "veloxmail", "version": env!("CARGO_PKG_VERSION") },
+                "instructions": "VeloxMail mail tools. Start with get_accounts to find account ids, then list_folders/list_recent_messages for overviews, search_messages for keyword search, get_message/get_thread for details. Always use create_draft (never send directly) when drafting replies. Mutating tools may require user approval."
             }))
         }
         "ping" => Ok(json!({})),
