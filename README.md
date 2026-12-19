@@ -107,6 +107,7 @@ npm run tauri build
 - Full-history sync is available from **Settings → Storage → Sync all mail**, and runs
   automatically for newly added accounts.
 - The AI auto-reply harness is scaffolded; wiring an LLM provider is a future step.
+- **Agentic mail roadmap:** [Issue #1 — AI auto-reply harness, tool calling & memory](https://github.com/serifcolakel/agentic-mail/issues/1)
 
 ## Author
 
