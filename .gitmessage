@@ -1,0 +1,10 @@
+# <type>(#<issue-id>): <short description, imperative, lowercase, <= 72 chars>
+#
+# Types: feat | fix | chore | refactor | docs | test | ci | build | perf | style
+# Branch: <type>/issue-<id>/<short-description>
+#
+# Why:
+#
+# What changed:
+#
+# Verification:

@@ -1,0 +1,65 @@
+name: Agent task
+description: A scoped task meant to be delivered by an AI coding agent (plan, implement, verify).
+title: "agent: "
+labels: [agent]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for work delegated to a coding agent. Keep scope and acceptance criteria explicit so the agent can plan and verify.
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Current state, relevant files, prior decisions, links to specs/issues.
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: One clear outcome this task must achieve.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope / deliverables
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      placeholder: |
+        - [ ] Tests pass (`npm run build`, `cargo test --workspace`)
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: guardrails
+    attributes:
+      label: Guardrails / constraints
+      description: What the agent must not do, sensitive areas, permission requirements.
+      placeholder: |
+        - Mutating mail tools require Ask approval
+        - Do not commit secrets
+        - Keep changes scoped to ...
+  - type: input
+    id: branch
+    attributes:
+      label: Suggested branch
+      placeholder: feat/issue-<id>/short-description
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Agent workflow checklist
+      options:
+        - label: Agent has read `AGENTS.md` and the relevant `.opencode/skills/*` skills.
+        - label: Plan is posted on the issue before implementation.
+        - label: Work happens on a branch following `<type>/issue-<id>/<desc>`.
+        - label: Commits follow `<type>(#<id>): <desc>`.
+        - label: Verification commands were run and results reported.
