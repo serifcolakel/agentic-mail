@@ -10,6 +10,9 @@
     "url": "https://github.com/serifcolakel/agentic-mail.git"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
