@@ -372,3 +372,12 @@ pub struct AgentAuditEntry {
     pub approved_by: String,
     pub created_at: i64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AgentMemoryEntry {
+    pub id: String,
+    pub account_id: Option<String>,
+    pub contact_email: Option<String>,
+    pub content: String,
+    pub updated_at: i64,
+}

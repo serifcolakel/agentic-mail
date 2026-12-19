@@ -56,6 +56,7 @@ pub enum AgentEvent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionStart {
     pub session_id: String,
+    pub resumed: bool,
     pub modes: Option<Value>,
     pub config_options: Option<Value>,
     pub agent_capabilities: Option<Value>,
@@ -117,11 +118,13 @@ pub struct AgentSession {
 }
 
 impl AgentSession {
+    #[allow(clippy::too_many_arguments)]
     pub async fn start(
         agent_id: String,
         launch: LaunchSpec,
         cwd: String,
         mcp_server: Option<Value>,
+        resume_session_id: Option<String>,
         events: EventHandler,
         permissions: PermissionRegistry,
         policy: PermissionPolicy,
@@ -450,30 +453,73 @@ impl AgentSession {
             }
         }
 
-        let new_session = timeout(
-            START_TIMEOUT,
-            session.request(
-                "session/new",
-                json!({
+        let mut resumed = false;
+        let mut session_response: Option<Value> = None;
+        if let Some(existing) = resume_session_id.clone() {
+            let caps = agent_capabilities.as_ref();
+            let can_resume = caps
+                .and_then(|c| c.get("sessionCapabilities"))
+                .and_then(|c| c.get("resume"))
+                .map(|v| !v.is_null())
+                .unwrap_or(false);
+            let can_load = caps
+                .and_then(|c| c.get("loadSession"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let mut methods: Vec<&str> = Vec::new();
+            if can_resume {
+                methods.push("session/resume");
+            }
+            if can_load {
+                methods.push("session/load");
+            }
+            for method in methods {
+                let params = json!({
+                    "sessionId": existing,
                     "cwd": cwd,
                     "mcpServers": servers
-                }),
-            ),
-        )
-        .await
-        .map_err(|_| "Agent did not answer session/new in time".to_string())?
-        .map_err(|e| e.to_string())?;
+                });
+                if let Ok(Ok(resp)) = timeout(START_TIMEOUT, session.request(method, params)).await
+                {
+                    session_response = Some(resp);
+                    resumed = true;
+                    break;
+                }
+            }
+        }
 
-        let acp_session_id = new_session
-            .get("sessionId")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| "Agent returned no sessionId".to_string())?
-            .to_string();
+        let new_session = match session_response {
+            Some(resp) => resp,
+            None => timeout(
+                START_TIMEOUT,
+                session.request(
+                    "session/new",
+                    json!({
+                        "cwd": cwd,
+                        "mcpServers": servers
+                    }),
+                ),
+            )
+            .await
+            .map_err(|_| "Agent did not answer session/new in time".to_string())?
+            .map_err(|e| e.to_string())?,
+        };
+
+        let acp_session_id = if resumed {
+            resume_session_id.unwrap_or_default()
+        } else {
+            new_session
+                .get("sessionId")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "Agent returned no sessionId".to_string())?
+                .to_string()
+        };
         *session.session_id.lock().await = Some(acp_session_id.clone());
         *session_id_slot.lock().await = Some(acp_session_id.clone());
 
         let start = SessionStart {
             session_id: acp_session_id,
+            resumed,
             modes: new_session.get("modes").cloned(),
             config_options: new_session.get("configOptions").cloned(),
             agent_capabilities,

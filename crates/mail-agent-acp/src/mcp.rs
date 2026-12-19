@@ -126,6 +126,66 @@ pub fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "move_messages",
+            "description": "Move messages to another folder (requires user approval in Ask mode).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "account_id": { "type": "string" },
+                    "message_ids": { "type": "array", "items": { "type": "string" } },
+                    "target_folder_id": { "type": "string" }
+                },
+                "required": ["account_id", "message_ids", "target_folder_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "create_rule",
+            "description": "Create a mail rule matching a field/operator/value and applying one action (move_to_folder, mark_as_read, star, apply_label, delete). Requires user approval in Ask mode.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "account_id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "field": { "type": "string", "enum": ["from", "to", "subject", "body"] },
+                    "operator": { "type": "string", "enum": ["contains", "equals", "starts_with", "ends_with", "regex"] },
+                    "value": { "type": "string" },
+                    "action": { "type": "string", "enum": ["move_to_folder", "mark_as_read", "star", "apply_label", "delete"] },
+                    "folder_id": { "type": "string" },
+                    "label": { "type": "string" }
+                },
+                "required": ["account_id", "name", "field", "operator", "value", "action"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_agent_memory",
+            "description": "Read saved notes about a contact (preferred tone, collaborators, context).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "account_id": { "type": "string" },
+                    "contact_email": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 10 }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "save_agent_memory",
+            "description": "Save or update a note about a contact for future turns. Requires user approval in Ask mode.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "account_id": { "type": "string" },
+                    "contact_email": { "type": "string" },
+                    "content": { "type": "string" }
+                },
+                "required": ["contact_email", "content"],
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "create_draft",
             "description": "Create a reply draft in the account's Drafts folder. Always use this for drafted replies; never send mail directly.",
             "inputSchema": {

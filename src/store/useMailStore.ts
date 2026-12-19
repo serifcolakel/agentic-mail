@@ -338,6 +338,9 @@ export const useMailStore = create<MailStore>((set, get) => ({
                 await get().loadAccountData();
               } else if (event.type === "rule_executed") {
                 await get().loadAccountData();
+              } else if (event.type === "agent_event") {
+                toast.info(event.payload.summary, { duration: 7000 });
+                await get().loadAccountData();
               } else if (event.type === "scheduled_updated") {
                 if (get().scheduledModalOpen) await get().loadScheduled();
               } else if (event.type === "sync_status") {

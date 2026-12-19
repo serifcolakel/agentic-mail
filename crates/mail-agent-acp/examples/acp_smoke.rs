@@ -62,6 +62,7 @@ async fn main() {
         launch,
         cwd.to_string_lossy().to_string(),
         Some(mcp_config),
+        None,
         events,
         permissions.clone(),
         policy,

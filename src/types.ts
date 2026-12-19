@@ -260,6 +260,7 @@ export interface AgentInfo {
 
 export interface AgentSessionStart {
   session_id: string;
+  resumed?: boolean;
   modes: unknown;
   config_options: unknown;
   agent_capabilities: unknown;

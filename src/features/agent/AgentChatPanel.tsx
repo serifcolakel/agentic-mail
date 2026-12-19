@@ -306,7 +306,7 @@ export function AgentChatPanel() {
             {policy === "auto" ? "Auto" : "Ask"}
           </button>
           <button
-            onClick={() => selectedAgentId && void startSession(selectedAgentId)}
+            onClick={() => selectedAgentId && void startSession(selectedAgentId, true)}
             disabled={starting || !selectedAgentId}
             className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
           >

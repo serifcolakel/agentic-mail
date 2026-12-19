@@ -8,7 +8,10 @@ use mail_agent_acp::{
     PermissionRegistry, SessionStart,
 };
 use mail_agent_api::{HarnessRegistry, SystemPromptConfig};
-use mail_core::{AgentAuditEntry, ComposeEmailInput, MailStore};
+use mail_core::{
+    AgentAuditEntry, ComposeEmailInput, CreateRuleInput, MailStore, RuleAction, RuleCondition,
+    RuleField, RuleMatchMode, RuleOperator,
+};
 use mail_ws::{EventBus, MailEvent};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
@@ -39,10 +42,107 @@ impl AgentRuntime {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalOutcome {
+    Auto,
+    User,
+    Denied,
+}
+
+#[async_trait::async_trait]
+pub trait ToolApproval: Send + Sync {
+    async fn approve(&self, tool: &str, title: &str, args: &Value) -> ApprovalOutcome;
+}
+
+pub struct AppApproval {
+    pub app: AppHandle,
+    pub permissions: PermissionRegistry,
+    pub pending_meta: Arc<std::sync::Mutex<HashMap<String, (String, String)>>>,
+    pub policy: PermissionPolicy,
+    pub session_holder: Arc<Mutex<Option<String>>>,
+}
+
+#[async_trait::async_trait]
+impl ToolApproval for AppApproval {
+    async fn approve(&self, _tool: &str, title: &str, args: &Value) -> ApprovalOutcome {
+        if self.policy.read().await.as_str() == "auto" {
+            return ApprovalOutcome::Auto;
+        }
+        let session_id = self.session_holder.lock().await.clone().unwrap_or_default();
+        let request_id = Uuid::new_v4().to_string();
+        let tool_call = json!({
+            "toolCallId": request_id,
+            "title": title,
+            "kind": "other",
+            "rawInput": truncate(&args.to_string(), 500)
+        });
+        let options = json!([
+            { "optionId": "allow", "name": "Approve once", "kind": "allow_once" },
+            { "optionId": "reject", "name": "Reject", "kind": "reject_once" }
+        ]);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.permissions.lock().await.insert(request_id.clone(), tx);
+        if let Ok(mut map) = self.pending_meta.lock() {
+            map.insert(request_id.clone(), (session_id.clone(), title.to_string()));
+        }
+        let event = AgentEvent::Permission {
+            request_id,
+            session_id,
+            tool_call,
+            options,
+        };
+        let _ = self.app.emit("agent-event", &event);
+        match tokio::time::timeout(Duration::from_secs(300), rx).await {
+            Ok(Ok(Some(option))) if option != "reject" => ApprovalOutcome::User,
+            _ => ApprovalOutcome::Denied,
+        }
+    }
+}
+
 pub struct StoreToolHandler {
     pub store: MailStore,
     pub bus: EventBus,
     pub session_id: Arc<Mutex<Option<String>>>,
+    pub approval: Arc<dyn ToolApproval>,
+}
+
+fn is_mutating_tool(tool: &str) -> bool {
+    matches!(
+        tool,
+        "create_draft" | "move_messages" | "create_rule" | "save_agent_memory"
+    )
+}
+
+fn mutating_title(tool: &str, args: &Value) -> String {
+    match tool {
+        "create_draft" => format!(
+            "Create draft: {}",
+            args.get("subject")
+                .and_then(|v| v.as_str())
+                .unwrap_or("(no subject)")
+        ),
+        "move_messages" => {
+            let n = args
+                .get("message_ids")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len())
+                .unwrap_or(0);
+            format!("Move {n} message(s)")
+        }
+        "create_rule" => format!(
+            "Create rule: {}",
+            args.get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("(unnamed)")
+        ),
+        "save_agent_memory" => format!(
+            "Save contact memory: {}",
+            args.get("contact_email")
+                .and_then(|v| v.as_str())
+                .unwrap_or("(unknown)")
+        ),
+        _ => tool.to_string(),
+    }
 }
 
 fn truncate(s: &str, max: usize) -> String {
@@ -185,6 +285,7 @@ async fn dispatch_tool(
             let saved = mail_sync::save_draft(store, bus, input)
                 .await
                 .map_err(|e| e.to_string())?;
+            let _ = store.add_label(&saved.id, "ai-draft").await;
             Ok(json!({
                 "draft_id": saved.id,
                 "folder_id": saved.folder_id,
@@ -193,6 +294,96 @@ async fn dispatch_tool(
                 "message": "Draft created in Drafts folder for user review."
             }))
         }
+        "move_messages" => {
+            let account_id = str_arg(&args, "account_id")?;
+            let message_ids = str_list_arg(&args, "message_ids");
+            let target_folder_id = str_arg(&args, "target_folder_id")?;
+            if message_ids.is_empty() {
+                return Err("move_messages requires at least one message id".into());
+            }
+            let moved = store
+                .move_messages(&message_ids, target_folder_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            bus.publish(MailEvent::FolderUpdated {
+                account_id: account_id.to_string(),
+                folder_id: target_folder_id.to_string(),
+            });
+            Ok(json!({ "moved": moved, "target_folder_id": target_folder_id }))
+        }
+        "create_rule" => {
+            let account_id = str_arg(&args, "account_id")?.to_string();
+            let name = str_arg(&args, "name")?.to_string();
+            let field = match str_arg(&args, "field")? {
+                "from" => RuleField::From,
+                "to" => RuleField::To,
+                "subject" => RuleField::Subject,
+                "body" => RuleField::Body,
+                other => return Err(format!("Unsupported rule field: {other}")),
+            };
+            let operator = match str_arg(&args, "operator")? {
+                "contains" => RuleOperator::Contains,
+                "equals" => RuleOperator::Equals,
+                "starts_with" => RuleOperator::StartsWith,
+                "ends_with" => RuleOperator::EndsWith,
+                "regex" => RuleOperator::Regex,
+                other => return Err(format!("Unsupported rule operator: {other}")),
+            };
+            let value = str_arg(&args, "value")?.to_string();
+            let action = match str_arg(&args, "action")? {
+                "move_to_folder" => RuleAction::MoveToFolder {
+                    folder_id: str_arg(&args, "folder_id")?.to_string(),
+                },
+                "mark_as_read" => RuleAction::MarkAsRead,
+                "star" => RuleAction::Star,
+                "apply_label" => RuleAction::ApplyLabel {
+                    label: str_arg(&args, "label")?.to_string(),
+                },
+                "delete" => RuleAction::Delete,
+                other => return Err(format!("Unsupported rule action: {other}")),
+            };
+            let rule = store
+                .create_rule(CreateRuleInput {
+                    account_id: account_id.clone(),
+                    name,
+                    enabled: true,
+                    priority: 0,
+                    match_mode: RuleMatchMode::All,
+                    conditions: vec![RuleCondition {
+                        field,
+                        operator,
+                        value,
+                    }],
+                    actions: vec![action],
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(rule).map_err(|e| e.to_string())?)
+        }
+        "get_agent_memory" => {
+            let account_id = args.get("account_id").and_then(|v| v.as_str());
+            let contact_email = args.get("contact_email").and_then(|v| v.as_str());
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(10)
+                .clamp(1, 100);
+            let entries = store
+                .get_agent_memory(account_id, contact_email, limit)
+                .await
+                .map_err(|e| e.to_string())?;
+            serde_json::to_value(entries).map_err(|e| e.to_string())
+        }
+        "save_agent_memory" => {
+            let account_id = args.get("account_id").and_then(|v| v.as_str());
+            let contact_email = str_arg(&args, "contact_email")?;
+            let content = str_arg(&args, "content")?;
+            store
+                .save_agent_memory(account_id, contact_email, content)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(json!({ "saved": true, "contact_email": contact_email }))
+        }
         other => Err(format!("Unknown tool: {other}")),
     }
 }
@@ -200,6 +391,36 @@ async fn dispatch_tool(
 #[async_trait::async_trait]
 impl MailToolHandler for StoreToolHandler {
     async fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
+        let mut approved_by = "agent";
+        if is_mutating_tool(tool) {
+            let title = mutating_title(tool, &args);
+            match self.approval.approve(tool, &title, &args).await {
+                ApprovalOutcome::Auto => approved_by = "auto",
+                ApprovalOutcome::User => approved_by = "user",
+                ApprovalOutcome::Denied => {
+                    let session_id = self.session_id.lock().await.clone();
+                    let account_id = args
+                        .get("account_id")
+                        .and_then(|v| v.as_str())
+                        .map(String::from);
+                    let entry = AgentAuditEntry {
+                        id: Uuid::new_v4().to_string(),
+                        session_id,
+                        account_id,
+                        message_id: None,
+                        tool_name: tool.to_string(),
+                        input_summary: truncate(&args.to_string(), 500),
+                        result_summary: "denied by user".into(),
+                        approved_by: "denied".into(),
+                        created_at: chrono::Utc::now().timestamp(),
+                    };
+                    if let Err(err) = self.store.record_agent_audit(&entry).await {
+                        tracing::warn!("failed to record denied audit: {err}");
+                    }
+                    return Err(format!("User denied action: {title}"));
+                }
+            }
+        }
         let result = dispatch_tool(&self.store, &self.bus, tool, args.clone()).await;
         let session_id = self.session_id.lock().await.clone();
         let account_id = args
@@ -222,7 +443,7 @@ impl MailToolHandler for StoreToolHandler {
             tool_name: tool.to_string(),
             input_summary: truncate(&args.to_string(), 500),
             result_summary,
-            approved_by: "agent".into(),
+            approved_by: approved_by.into(),
             created_at: chrono::Utc::now().timestamp(),
         };
         if let Err(err) = self.store.record_agent_audit(&entry).await {
@@ -239,14 +460,23 @@ pub async fn start_session_internal(
     runtime: &AgentRuntime,
     agent_id: &str,
     cwd: Option<String>,
+    resume_session_id: Option<String>,
 ) -> Result<(Arc<AgentSession>, SessionStart, McpServer), String> {
     let launch = mail_agent_acp::resolve_launch(&runtime.data_dir, agent_id)?;
 
     let session_holder: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let approval = Arc::new(AppApproval {
+        app: app.clone(),
+        permissions: runtime.permissions.clone(),
+        pending_meta: runtime.pending_meta.clone(),
+        policy: runtime.permission_policy.clone(),
+        session_holder: session_holder.clone(),
+    });
     let handler = Arc::new(StoreToolHandler {
         store: store.clone(),
         bus: bus.clone(),
         session_id: session_holder.clone(),
+        approval,
     });
     let mcp = McpServer::start(handler).await?;
     let mcp_config = mcp.config();
@@ -314,6 +544,7 @@ pub async fn start_session_internal(
         launch,
         working_dir,
         Some(mcp_config),
+        resume_session_id,
         events,
         runtime.permissions.clone(),
         runtime.permission_policy.clone(),
@@ -363,10 +594,18 @@ pub async fn agent_session_start(
     state: tauri::State<'_, AppState>,
     agent_id: String,
     cwd: Option<String>,
+    resume_session_id: Option<String>,
 ) -> Result<SessionStart, String> {
-    let (session, start, mcp) =
-        start_session_internal(&app, &state.store, &state.bus, &state.agent, &agent_id, cwd)
-            .await?;
+    let (session, start, mcp) = start_session_internal(
+        &app,
+        &state.store,
+        &state.bus,
+        &state.agent,
+        &agent_id,
+        cwd,
+        resume_session_id,
+    )
+    .await?;
 
     {
         let mut sessions = state.agent.sessions.lock().await;
@@ -583,9 +822,20 @@ async fn handle_auto_reply(
         .messages_in_thread(&msg.thread_id)
         .await
         .unwrap_or_default();
-    let prompt = build_auto_reply_prompt(&cfg, &account_id, &account_email, &msg, &thread);
+    let mut prompt = build_auto_reply_prompt(&cfg, &account_id, &account_email, &msg, &thread);
+    if let Ok(memories) = store
+        .get_agent_memory(Some(&account_id), Some(&msg.from_addr), 5)
+        .await
+    {
+        if !memories.is_empty() {
+            prompt.push_str("\nSaved notes about this contact:\n");
+            for m in memories {
+                prompt.push_str(&format!("- {}\n", m.content));
+            }
+        }
+    }
 
-    let started = start_session_internal(&app, &store, &bus, &runtime, &agent_id, None).await;
+    let started = start_session_internal(&app, &store, &bus, &runtime, &agent_id, None, None).await;
     let (session, start, mcp) = match started {
         Ok(v) => v,
         Err(err) => {

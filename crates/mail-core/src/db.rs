@@ -8,10 +8,10 @@ use uuid::Uuid;
 
 use crate::error::{MailError, MailResult};
 use crate::models::{
-    Account, AccountKind, AgentAuditEntry, AttachmentMeta, ComposeAttachment, Contact,
-    CreateAccountInput, CreateRuleInput, CreateScheduledInput, Folder, FolderRole, MailRule,
-    MessageDetail, MessageSummary, NewMessageRecord, RuleAction, RuleCondition, RuleMatchMode,
-    ScheduledAttachmentMeta, ScheduledMessage, StorageStats, UpdateScheduledInput,
+    Account, AccountKind, AgentAuditEntry, AgentMemoryEntry, AttachmentMeta, ComposeAttachment,
+    Contact, CreateAccountInput, CreateRuleInput, CreateScheduledInput, Folder, FolderRole,
+    MailRule, MessageDetail, MessageSummary, NewMessageRecord, RuleAction, RuleCondition,
+    RuleMatchMode, ScheduledAttachmentMeta, ScheduledMessage, StorageStats, UpdateScheduledInput,
 };
 
 /// SQLite-backed mail repository tuned for minimal RAM footprint:
@@ -201,6 +201,19 @@ impl MailStore {
             CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
                 DELETE FROM messages_fts WHERE message_id = old.id;
             END;
+            "#,
+            r#"
+            CREATE TABLE IF NOT EXISTS agent_memory (
+                id TEXT PRIMARY KEY,
+                account_id TEXT,
+                contact_email TEXT,
+                content TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            "#,
+            r#"
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_memory_contact
+                ON agent_memory(account_id, contact_email);
             "#,
             r#"
             CREATE TABLE IF NOT EXISTS agent_audit_log (
@@ -1548,6 +1561,65 @@ impl MailStore {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    pub async fn save_agent_memory(
+        &self,
+        account_id: Option<&str>,
+        contact_email: &str,
+        content: &str,
+    ) -> MailResult<()> {
+        let email = contact_email.trim().to_ascii_lowercase();
+        let now = Utc::now().timestamp();
+        sqlx::query(
+            r#"
+            INSERT INTO agent_memory (id, account_id, contact_email, content, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(account_id, contact_email)
+            DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at
+            "#,
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(account_id)
+        .bind(&email)
+        .bind(content)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_agent_memory(
+        &self,
+        account_id: Option<&str>,
+        contact_email: Option<&str>,
+        limit: i64,
+    ) -> MailResult<Vec<AgentMemoryEntry>> {
+        let rows = sqlx::query_as::<_, AgentMemoryEntry>(
+            r#"
+            SELECT id, account_id, contact_email, content, updated_at
+            FROM agent_memory
+            ORDER BY updated_at DESC
+            LIMIT 200
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let email_filter = contact_email.map(|e| e.trim().to_ascii_lowercase());
+        let filtered = rows
+            .into_iter()
+            .filter(|r| {
+                account_id
+                    .map(|a| r.account_id.as_deref() == Some(a))
+                    .unwrap_or(true)
+                    && email_filter
+                        .as_ref()
+                        .map(|e| r.contact_email.as_deref() == Some(e.as_str()))
+                        .unwrap_or(true)
+            })
+            .take(limit.clamp(1, 100) as usize)
+            .collect();
+        Ok(filtered)
     }
 
     pub async fn list_agent_audit(&self, limit: i64) -> MailResult<Vec<AgentAuditEntry>> {

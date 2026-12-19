@@ -99,8 +99,12 @@ export const tauriMailClient: MailClient = {
   listAgents: () => invoke<AgentInfo[]>("list_agents"),
   checkAgent: (agentId) => invoke<AgentInfo>("check_agent", { agentId }),
   installAgent: (agentId) => invoke<AgentInfo>("install_agent", { agentId }),
-  startAgentSession: (agentId, cwd) =>
-    invoke<AgentSessionStart>("agent_session_start", { agentId, cwd: cwd ?? null }),
+  startAgentSession: (agentId, cwd, resumeSessionId) =>
+    invoke<AgentSessionStart>("agent_session_start", {
+      agentId,
+      cwd: cwd ?? null,
+      resumeSessionId: resumeSessionId ?? null,
+    }),
   agentPrompt: (sessionId, text) => invoke("agent_prompt", { sessionId, text }),
   agentCancel: (sessionId) => invoke<void>("agent_cancel", { sessionId }),
   agentRespondPermission: (requestId, optionId) =>

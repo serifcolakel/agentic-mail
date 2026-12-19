@@ -90,7 +90,11 @@ export interface MailClient {
   listAgents(): Promise<AgentInfo[]>;
   checkAgent(agentId: string): Promise<AgentInfo>;
   installAgent(agentId: string): Promise<AgentInfo>;
-  startAgentSession(agentId: string, cwd?: string): Promise<AgentSessionStart>;
+  startAgentSession(
+    agentId: string,
+    cwd?: string,
+    resumeSessionId?: string,
+  ): Promise<AgentSessionStart>;
   agentPrompt(sessionId: string, text: string): Promise<unknown>;
   agentCancel(sessionId: string): Promise<void>;
   agentRespondPermission(requestId: string, optionId: string | null): Promise<void>;

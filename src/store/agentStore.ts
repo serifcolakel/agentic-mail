@@ -47,7 +47,7 @@ interface AgentStore {
   selectAgent: (id: string) => void;
   openChat: (agentId?: string) => void;
   closeChat: () => void;
-  startSession: (agentId: string) => Promise<boolean>;
+  startSession: (agentId: string, fresh?: boolean) => Promise<boolean>;
   sendPrompt: (text: string) => Promise<void>;
   cancel: () => Promise<void>;
   respondPermission: (requestId: string, optionId: string | null) => Promise<void>;
@@ -134,7 +134,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
 
   closeChat: () => set({ chatOpen: false }),
 
-  startSession: async (agentId) => {
+  startSession: async (agentId, fresh = false) => {
     const existing = get().session;
     if (existing) {
       await tauriMailClient.agentStopSession(existing.session_id).catch(() => {});
@@ -149,8 +149,15 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
       permissions: [],
       messages: [],
     });
+    const storageKey = `velox_agent_session_${agentId}`;
+    const resumeId = fresh ? null : localStorage.getItem(storageKey);
     try {
-      const session = await tauriMailClient.startAgentSession(agentId);
+      const session = await tauriMailClient.startAgentSession(
+        agentId,
+        undefined,
+        resumeId ?? undefined,
+      );
+      localStorage.setItem(storageKey, session.session_id);
       const agent = get().agents.find((a) => a.id === agentId);
       set((s) => ({
         starting: false,
@@ -162,7 +169,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
           {
             id: nextId("sys"),
             role: "system",
-            text: `Connected to ${agent?.name ?? agentId}.${session.mcp_enabled ? " Mail tools are enabled." : ""}`,
+            text: `${session.resumed ? "Resumed" : "Connected to"} ${agent?.name ?? agentId}.${session.mcp_enabled ? " Mail tools are enabled." : ""}`,
           },
         ],
       }));
@@ -252,7 +259,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     }
 
     const eventSessionId = "session_id" in event ? event.session_id : undefined;
-    if (sid && eventSessionId && eventSessionId !== sid) return;
+    if (event.type !== "permission" && sid && eventSessionId && eventSessionId !== sid) return;
 
     if (event.type === "permission") {
       const toolCall = event.tool_call ?? {};
@@ -262,6 +269,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
         "Permission request";
       const toolKind = typeof toolCall.kind === "string" ? toolCall.kind : "other";
       set((s) => ({
+        chatOpen: true,
         permissions: [
           ...s.permissions,
           {
