@@ -272,11 +272,6 @@ export function SettingsDialog() {
   const [showPass, setShowPass] = useState(false);
   const [connecting, setConnecting] = useState(false);
 
-  // Desktop notification permission
-  const [notifPerm, setNotifPerm] = useState<string>(() =>
-    typeof Notification !== "undefined" ? Notification.permission : "unsupported"
-  );
-
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
   const isMac = /Macintosh|Mac OS X/i.test(ua);
   const isWindows = /Windows/i.test(ua);
@@ -322,42 +317,29 @@ export function SettingsDialog() {
     { id: "shortcuts", label: "Shortcuts", icon: <Keyboard className="w-4 h-4" /> },
   ];
 
-  const requestNotifications = async (): Promise<boolean> => {
-    if (typeof Notification === "undefined") {
-      toast.error("Desktop notifications are not supported here");
-      return false;
-    }
-    let perm = Notification.permission;
-    if (perm === "default") perm = await Notification.requestPermission();
-    setNotifPerm(perm);
-    if (perm === "granted") return true;
-    toast.error(
-      perm === "denied"
-        ? "Notifications are blocked. Enable them in your system settings."
-        : "Notification permission was not granted."
-    );
-    return false;
-  };
-
   const handleToggleNotifications = async (enabled: boolean) => {
-    if (!enabled) {
-      setDesktopNotifications(false);
-      return;
+    setDesktopNotifications(enabled);
+    if (enabled) {
+      try {
+        await tauriMailClient.sendDesktopNotification(
+          "VeloxMail",
+          "Desktop notifications enabled."
+        );
+      } catch {
+        // OS may still prompt for permission the first time.
+      }
     }
-    const ok = await requestNotifications();
-    if (ok) setDesktopNotifications(true);
   };
 
   const handleTestNotification = async () => {
-    const ok = await requestNotifications();
-    if (!ok) return;
     if (!desktopNotifications) setDesktopNotifications(true);
     try {
-      new Notification("VeloxMail", {
-        body: "Desktop notifications are working.",
-      });
-    } catch {
-      toast.error("Could not display a test notification");
+      await tauriMailClient.sendDesktopNotification(
+        "VeloxMail",
+        "Desktop notifications are working."
+      );
+    } catch (err) {
+      toast.error(`Could not send notification: ${err}`);
     }
   };
 
@@ -1195,55 +1177,29 @@ export function SettingsDialog() {
                 <SettingRow
                   icon={<Bell className="w-4 h-4" />}
                   title="Desktop Notifications"
-                  description={
-                    notifPerm === "granted"
-                      ? "Show a native notification when new mail arrives in real time."
-                      : notifPerm === "unsupported"
-                      ? "Native notifications are unavailable in this webview. Enable them from your OS."
-                      : `${notifGuidance}`
-                  }
+                  description="Show a native notification when new mail arrives — even while VeloxMail is hidden in the tray."
                 >
                   <Toggle checked={desktopNotifications} onChange={handleToggleNotifications} />
                 </SettingRow>
 
-                <div className="rounded-2xl p-3.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 text-[11.5px] text-[var(--text-secondary)]">
-                      <span
-                        className={`w-2 h-2 rounded-full ${
-                          notifPerm === "granted"
-                            ? "bg-[var(--success)]"
-                            : notifPerm === "denied"
-                            ? "bg-[var(--danger)]"
-                            : "bg-[var(--text-muted)]"
-                        }`}
-                      />
-                      Permission:{" "}
-                      <span className="font-medium text-[var(--espresso)] capitalize">
-                        {notifPerm === "unsupported" ? "Unavailable" : notifPerm}
-                      </span>
-                    </div>
-                    {notifPerm === "granted" ? (
-                      <button
-                        onClick={handleTestNotification}
-                        className="px-3 py-1.5 rounded-xl text-[11px] font-medium border border-[var(--border-ring)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                      >
-                        Send test notification
-                      </button>
-                    ) : (
-                      <button
-                        onClick={handleOpenNotificationSettings}
-                        className="px-3 py-1.5 rounded-xl text-[11px] font-medium bg-[var(--espresso)] text-[var(--accent-fg)] flex items-center gap-1.5 hover:opacity-95"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" /> Open system settings
-                      </button>
-                    )}
+                <div className="rounded-2xl p-3.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] flex items-center justify-between gap-3">
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    {notifGuidance}
+                  </p>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      onClick={handleTestNotification}
+                      className="px-3 py-1.5 rounded-xl text-[11px] font-medium bg-[var(--espresso)] text-[var(--accent-fg)] hover:opacity-95"
+                    >
+                      Send test
+                    </button>
+                    <button
+                      onClick={handleOpenNotificationSettings}
+                      className="px-3 py-1.5 rounded-xl text-[11px] font-medium border border-[var(--border-ring)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" /> Settings
+                    </button>
                   </div>
-                  {notifPerm !== "granted" && (
-                    <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                      {notifGuidance}
-                    </p>
-                  )}
                 </div>
 
                 <div className="rounded-2xl p-3.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] flex flex-col gap-2">

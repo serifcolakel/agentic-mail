@@ -108,6 +108,14 @@ npm run tauri build
   automatically for newly added accounts.
 - The AI auto-reply harness is scaffolded; wiring an LLM provider is a future step.
 
+## Author
+
+**Serif COLAKEL**
+
+- Email: [serifcolakel0@gmail.com](mailto:serifcolakel0@gmail.com)
+- GitHub: [@serifcolakel](https://github.com/serifcolakel)
+- Project: [serifcolakel/agentic-mail](https://github.com/serifcolakel/agentic-mail)
+
 ## License
 
-Not specified yet.
+MIT © 2026 Serif COLAKEL. See [LICENSE](./LICENSE).

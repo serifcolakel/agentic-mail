@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Group, Panel, Separator, usePanelRef, useDefaultLayout } from "react-resizable-panels";
 import { Toaster } from "sonner";
 import { useMailStore } from "./store/useMailStore";
@@ -36,6 +37,21 @@ export function App() {
     }, 15000);
     return () => window.clearInterval(id);
   }, [init]);
+
+  // Native notification click → open the corresponding message.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen<string>("open-message", (event) => {
+      if (event.payload) void useMailStore.getState().openMessage(event.payload);
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, []);
 
   const resetListLayout = () => {
     listRef.current?.resize("32%");

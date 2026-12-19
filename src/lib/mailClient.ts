@@ -21,6 +21,7 @@ export interface MailClient {
   openAuthWindow(url: string, title: string): Promise<void>;
   openExternalUrl(url: string): Promise<void>;
   openNotificationSettings(): Promise<void>;
+  sendDesktopNotification(title: string, body: string, messageId?: string): Promise<void>;
   saveAttachment(attachmentId: string): Promise<string>;
   getAttachment(attachmentId: string): Promise<ComposeAttachment>;
 

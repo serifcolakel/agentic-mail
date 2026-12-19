@@ -21,6 +21,8 @@ export const tauriMailClient: MailClient = {
   openAuthWindow: (url, title) => invoke<void>("open_auth_window", { url, title }),
   openExternalUrl: (url) => invoke<void>("open_external_url", { url }),
   openNotificationSettings: () => invoke<void>("open_notification_settings"),
+  sendDesktopNotification: (title, body, messageId) =>
+    invoke<void>("send_desktop_notification", { title, body, messageId: messageId ?? null }),
   saveAttachment: (attachmentId) => invoke<string>("save_attachment", { attachmentId }),
   getAttachment: (attachmentId) =>
     invoke<ComposeAttachment>("get_attachment", { attachmentId }),

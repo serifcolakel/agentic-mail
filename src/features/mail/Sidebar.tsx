@@ -240,7 +240,7 @@ export function Sidebar() {
                     folderName: f.name,
                   });
                 }}
-                className={`flex items-center rounded-xl text-xs transition-all duration-150 ${
+                className={`relative flex items-center rounded-xl text-xs transition-all duration-150 ${
                   sidebarCollapsed
                     ? "w-10 h-10 mx-auto justify-center p-0"
                     : "w-full justify-between px-2.5 py-2"
@@ -252,13 +252,13 @@ export function Sidebar() {
               >
                 <span className={`relative flex items-center ${sidebarCollapsed ? "" : "gap-2.5 min-w-0"}`}>
                   <FolderGlyph role={f.role} />
-                  {sidebarCollapsed && f.unread_count > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[9px] font-semibold flex items-center justify-center ring-2 ring-[var(--bg-surface)] leading-none">
-                      {f.unread_count > 99 ? "99+" : f.unread_count}
-                    </span>
-                  )}
                   {!sidebarCollapsed && <span className="truncate">{f.name}</span>}
                 </span>
+                {sidebarCollapsed && f.unread_count > 0 && (
+                  <span className="absolute top-0 right-0 z-10 min-w-[16px] h-4 px-1 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[9px] font-bold flex items-center justify-center ring-2 ring-[var(--bg-surface)]">
+                    {f.unread_count > 99 ? "99+" : f.unread_count}
+                  </span>
+                )}
                 {!sidebarCollapsed && f.unread_count > 0 && (
                   <span className="px-1.5 py-0.5 text-[10.5px] font-semibold rounded-full bg-[var(--accent)] text-[var(--accent-fg)]">
                     {f.unread_count}

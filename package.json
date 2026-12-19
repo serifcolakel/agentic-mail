@@ -2,6 +2,13 @@
   "name": "veloxmail",
   "private": true,
   "version": "0.1.0",
+  "description": "VeloxMail — a fast, local-first desktop mail client built with Tauri and Rust.",
+  "author": "Serif COLAKEL <serifcolakel0@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/serifcolakel/agentic-mail.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

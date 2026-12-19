@@ -12,6 +12,7 @@ use mail_sync::{
 };
 use mail_ws::MailEvent;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_notification::NotificationExt;
 
 use crate::state::AppState;
 
@@ -97,6 +98,22 @@ pub async fn open_notification_settings() -> Result<(), String> {
 
     child.map_err(|e| format!("Failed to open notification settings: {e}"))?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn send_desktop_notification(
+    app: tauri::AppHandle,
+    title: String,
+    body: String,
+    message_id: Option<String>,
+) -> Result<(), String> {
+    let mut builder = app.notification().builder().title(title).body(body);
+    if let Some(id) = message_id {
+        builder = builder.extra("message_id", id);
+    }
+    builder
+        .show()
+        .map_err(|e| format!("Failed to send notification: {e}"))
 }
 
 #[tauri::command]

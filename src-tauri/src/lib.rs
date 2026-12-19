@@ -7,7 +7,10 @@ use mail_sync::{
     spawn_scheduler,
 };
 use mail_ws::{start_ws_server, EventBus};
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager};
+use tauri_plugin_notification::NotificationExt;
 use tracing_subscriber::EnvFilter;
 
 use crate::state::AppState;
@@ -24,6 +27,7 @@ pub fn run() {
         .init();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -55,6 +59,75 @@ pub fn run() {
             });
 
             app.manage(AppState::new(store, bus, ws_url));
+
+            // Keep running in the background: closing the window hides it to
+            // the tray so watchers/scheduler keep syncing and notifying.
+            let show_item =
+                MenuItem::with_id(app, "show", "Show VeloxMail", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit VeloxMail", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            let _tray = TrayIconBuilder::with_id("velox-tray")
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("VeloxMail")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                })
+                .build(app)?;
+
+            if let Some(window) = app.get_webview_window("main") {
+                let w = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = w.hide();
+                    }
+                });
+            }
+
+            // Clicking a native notification ("tap") reveals the window and asks
+            // the frontend to open the corresponding message.
+            let action_handle = app.handle().clone();
+            let _ = app.notification().on_action(move |action| {
+                if action.action_id() == "tap" {
+                    if let Some(mid) = action
+                        .notification()
+                        .and_then(|n| n.extra().get("message_id"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                    {
+                        if let Some(w) = action_handle.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
+                        let _ = action_handle.emit_to("main", "open-message", mid);
+                    }
+                }
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -62,6 +135,7 @@ pub fn run() {
             commands::open_auth_window,
             commands::open_external_url,
             commands::open_notification_settings,
+            commands::send_desktop_notification,
             commands::save_attachment,
             commands::get_attachment,
             commands::list_accounts,

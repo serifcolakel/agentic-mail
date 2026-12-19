@@ -145,6 +145,14 @@ let wsSingleton: WebSocket | null = null;
 let wsReconnectTimer: number | null = null;
 let wsReconnectAttempts = 0;
 
+// Burst batching for incoming-mail notifications.
+let pendingNewCount = 0;
+let pendingNewFirstFrom = "";
+let pendingNewFirstSubject = "";
+let pendingNewFirstId = "";
+let pendingNewTimer: number | null = null;
+const notifiedMessageIds = new Set<string>();
+
 const MESSAGE_PAGE_SIZE = 100;
 
 export const useMailStore = create<MailStore>((set, get) => ({
@@ -224,23 +232,53 @@ export const useMailStore = create<MailStore>((set, get) => ({
             try {
               const event = JSON.parse(ev.data) as MailEvent;
               if (event.type === "new_message") {
-                toast.success(`New mail from ${event.payload.from_addr}`, {
-                  description: event.payload.subject,
-                });
-                if (
-                  get().desktopNotifications &&
-                  typeof Notification !== "undefined" &&
-                  Notification.permission === "granted"
-                ) {
-                  try {
-                    new Notification(`New mail from ${event.payload.from_addr}`, {
-                      body: event.payload.subject,
-                    });
-                  } catch {
-                    // ignore
+                const id = event.payload.message_id;
+                if (!notifiedMessageIds.has(id)) {
+                  notifiedMessageIds.add(id);
+                  if (notifiedMessageIds.size > 500) notifiedMessageIds.clear();
+                  if (pendingNewCount === 0) {
+                    pendingNewFirstFrom = event.payload.from_addr;
+                    pendingNewFirstSubject = event.payload.subject;
+                    pendingNewFirstId = id;
                   }
+                  pendingNewCount += 1;
                 }
-                await get().loadAccountData();
+                if (pendingNewTimer == null) {
+                  pendingNewTimer = window.setTimeout(async () => {
+                    const count = pendingNewCount;
+                    const from = pendingNewFirstFrom;
+                    const subject = pendingNewFirstSubject;
+                    const firstId = pendingNewFirstId;
+                    pendingNewCount = 0;
+                    pendingNewTimer = null;
+                    if (count <= 0) return;
+
+                    const openLatest = () => {
+                      if (firstId) void get().openMessage(firstId);
+                    };
+                    if (count === 1) {
+                      toast.success(`New mail from ${from}`, {
+                        description: subject,
+                        duration: 8000,
+                        action: { label: "Open", onClick: openLatest },
+                      });
+                    } else {
+                      toast.success(`${count} new messages`, {
+                        duration: 8000,
+                        action: { label: "Open latest", onClick: openLatest },
+                      });
+                    }
+                    if (get().desktopNotifications) {
+                      const title =
+                        count === 1 ? `New mail from ${from}` : `${count} new messages`;
+                      const body = count === 1 ? subject : "You have new mail";
+                      tauriMailClient
+                        .sendDesktopNotification(title, body, firstId || undefined)
+                        .catch(() => {});
+                    }
+                    await get().loadAccountData();
+                  }, 700);
+                }
               } else if (event.type === "messages_updated" || event.type === "folder_updated") {
                 await get().loadAccountData();
               } else if (event.type === "rule_executed") {

@@ -176,17 +176,87 @@ export const PALETTES: Palette[] = [
   },
 ];
 
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  const full =
+    h.length === 3
+      ? h
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : h;
+  const n = parseInt(full, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mixHex(a: string, b: string, t: number): string {
+  const [ar, ag, ab] = hexToRgb(a);
+  const [br, bg, bb] = hexToRgb(b);
+  const r = Math.round(ar + (br - ar) * t);
+  const g = Math.round(ag + (bg - ag) * t);
+  const bl = Math.round(ab + (bb - ab) * t);
+  return `#${[r, g, bl].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function rgba(hex: string, alpha: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export const DEFAULT_PALETTE_ID = "coffee";
+
 export function applyPalette(id: string, theme: "light" | "dark") {
   const palette = PALETTES.find((p) => p.id === id) ?? PALETTES[0];
   const v = theme === "dark" ? palette.dark : palette.light;
   const root = document.documentElement;
-  root.style.setProperty("--mocha", v.mocha);
-  root.style.setProperty("--espresso", v.espresso);
-  root.style.setProperty("--accent", v.accent);
-  root.style.setProperty("--accent-strong", v.accentStrong);
-  root.style.setProperty("--sand", v.sand);
-  root.style.setProperty("--latte", v.latte);
-  root.style.setProperty("--blob-1", v.blob1);
-  root.style.setProperty("--blob-2", v.blob2);
-  root.style.setProperty("--blob-3", v.blob3);
+  const set = (name: string, value: string) => root.style.setProperty(name, value);
+
+  // Accent family
+  set("--mocha", v.mocha);
+  set("--espresso", v.espresso);
+  set("--accent", v.accent);
+  set("--accent-strong", v.accentStrong);
+  set("--sand", v.sand);
+  set("--latte", v.latte);
+  set("--blob-1", v.blob1);
+  set("--blob-2", v.blob2);
+  set("--blob-3", v.blob3);
+
+  if (theme === "dark") {
+    // Full dark palette: tint canvas/surfaces/text/borders toward the accent so
+    // the entire app changes color, not just borders.
+    const canvas = mixHex("#1F1915", v.accent, 0.12);
+    const surfaceBase = mixHex("#2A221C", v.accent, 0.14);
+    const strongBase = mixHex("#30261F", v.accent, 0.16);
+    const elevatedBase = mixHex("#3A2E26", v.accent, 0.16);
+    set("--bg-canvas", canvas);
+    set("--bg-surface", rgba(surfaceBase, 0.72));
+    set("--bg-surface-strong", rgba(strongBase, 0.86));
+    set("--bg-elevated", rgba(elevatedBase, 0.92));
+    set("--bg-hover", rgba(v.accent, 0.1));
+    set("--bg-selected", rgba(v.accent, 0.22));
+    set("--bg-unread", rgba(v.accent, 0.14));
+    set("--text-primary", v.espresso);
+    set("--text-secondary", mixHex(v.espresso, "#1F1915", 0.38));
+    set("--text-muted", mixHex(v.espresso, "#1F1915", 0.58));
+    set("--border-glass", rgba("#FFFFFF", 0.1));
+    set("--border-ring", rgba(v.sand, 0.12));
+  } else {
+    const canvas = mixHex("#FBF8F4", v.accent, 0.08);
+    const surfaceBase = mixHex("#FFFFFF", v.accent, 0.04);
+    const strongBase = mixHex("#FFFFFF", v.accent, 0.05);
+    const elevatedBase = mixHex("#FFFFFF", v.accent, 0.05);
+    set("--bg-canvas", canvas);
+    set("--bg-surface", rgba(surfaceBase, 0.66));
+    set("--bg-surface-strong", rgba(strongBase, 0.84));
+    set("--bg-elevated", rgba(elevatedBase, 0.92));
+    set("--bg-hover", rgba(v.accent, 0.1));
+    set("--bg-selected", rgba(v.accent, 0.16));
+    set("--bg-unread", rgba(mixHex("#EADFD3", v.accent, 0.2), 0.5));
+    set("--text-primary", v.espresso);
+    set("--text-secondary", mixHex(v.espresso, "#FBF8F4", 0.42));
+    set("--text-muted", mixHex(v.espresso, "#FBF8F4", 0.58));
+    set("--border-glass", rgba("#FFFFFF", 0.65));
+    set("--border-ring", rgba(v.mocha, 0.16));
+  }
 }
