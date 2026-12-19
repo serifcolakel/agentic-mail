@@ -6,6 +6,14 @@ viewer, and streams updates to the UI over a WebSocket hub.
 
 > Paper & Coffee — settling your inbox.
 
+## Screenshots
+
+![VeloxMail inbox](docs/screenshots/veloxmail-inbox-light.png)
+
+> Personal details (account email, sender names, message content) are blurred for privacy.
+> More screenshots (dark theme, compose, scheduled mail, settings) can be added under
+> [`docs/screenshots/`](docs/screenshots/).
+
 ## Features
 
 - **Multi-account IMAP / SMTP** — Gmail, Outlook, iCloud, Yahoo and custom servers.
