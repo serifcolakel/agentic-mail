@@ -33,7 +33,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Select } from "../../components/Select";
+import { Combobox } from "../../components/Combobox";
 import { Tooltip } from "../../components/Tooltip";
 import { useAgentStore } from "../../store/agentStore";
 import { AgentsSettings } from "../agent/AgentsSettings";
@@ -998,12 +998,12 @@ export function SettingsDialog() {
                   title="ACP Agent"
                   description="Agent used to process incoming mail (install/manage in Settings → Agents)."
                 >
-                  <Select
+                  <Combobox
                     value={activeAgent.agent_id ?? ""}
-                    onChange={(e) =>
-                      setAgentDraft({ ...activeAgent, agent_id: e.target.value || null })
-                    }
+                    onChange={(v) => setAgentDraft({ ...activeAgent, agent_id: v || null })}
+                    ariaLabel="ACP Agent"
                     placeholder="Not selected"
+                    icon={<Bot className="w-3 h-3" />}
                     options={agents.map((a) => ({
                       value: a.id,
                       label: `${a.name}${a.status === "ready" ? "" : " (not installed)"}`,
@@ -1016,11 +1016,11 @@ export function SettingsDialog() {
                   title="Permission policy"
                   description="Ask: approve agent actions in chat. Auto: auto-approve allow_once and log to audit."
                 >
-                  <Select
+                  <Combobox
                     value={activeAgent.permission_policy === "auto" ? "auto" : "ask"}
-                    onChange={(e) =>
-                      setAgentDraft({ ...activeAgent, permission_policy: e.target.value })
-                    }
+                    onChange={(v) => setAgentDraft({ ...activeAgent, permission_policy: v })}
+                    ariaLabel="Permission policy"
+                    searchable={false}
                     options={[
                       { value: "ask", label: "Ask" },
                       { value: "auto", label: "Auto" },

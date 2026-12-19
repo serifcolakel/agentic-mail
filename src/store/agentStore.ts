@@ -18,6 +18,8 @@ export interface AgentChatMessage {
   toolCallId?: string;
   toolKind?: string;
   toolStatus?: string;
+  toolInput?: string;
+  toolOutput?: string;
 }
 
 export interface AgentPermissionRequest {
@@ -68,6 +70,45 @@ function titleFromMessages(messages: AgentChatMessage[]): string {
   const firstUser = messages.find((m) => m.role === "user");
   const text = firstUser?.text.trim().replace(/\s+/g, " ") ?? "New chat";
   return text.length > 60 ? `${text.slice(0, 60)}…` : text;
+}
+
+function prettyValue(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function toolContentText(content: unknown): string | undefined {
+  if (!content) return undefined;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    const parts = content
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const rec = item as Record<string, unknown>;
+          if (typeof rec.text === "string") return rec.text;
+          if (rec.type === "diff") {
+            return [rec.path, rec.oldText, rec.newText].filter(Boolean).join("\n");
+          }
+          if (typeof rec.content === "string") return rec.content;
+          return prettyValue(rec) ?? "";
+        }
+        return "";
+      })
+      .filter(Boolean);
+    return parts.length ? parts.join("\n\n") : undefined;
+  }
+  if (typeof content === "object") {
+    const rec = content as Record<string, unknown>;
+    if (typeof rec.text === "string") return rec.text;
+    return prettyValue(content);
+  }
+  return undefined;
 }
 
 interface AgentStore {
@@ -508,6 +549,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         const content = update.content as { type?: string; text?: string } | undefined;
         const text = content?.type === "text" ? (content.text ?? "") : "";
         if (!text) return;
+        activeThoughtId = null;
         set((s) => {
           if (activeAssistantId) {
             const exists = s.messages.some((m) => m.id === activeAssistantId);
@@ -530,6 +572,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         const content = update.content as { type?: string; text?: string } | undefined;
         const text = content?.type === "text" ? (content.text ?? "") : "";
         if (!text) return;
+        activeAssistantId = null;
         set((s) => {
           if (activeThoughtId) {
             const exists = s.messages.some((m) => m.id === activeThoughtId);
@@ -551,18 +594,27 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       if (kind === "tool_call" || kind === "tool_call_update") {
         const toolCallId =
           (typeof update.toolCallId === "string" && update.toolCallId) || nextId("tool");
-        const title =
-          (typeof update.title === "string" && update.title) ||
-          (typeof update.kind === "string" && update.kind) ||
-          "Tool call";
-        const status = typeof update.status === "string" ? update.status : "in_progress";
+        const hasTitle = typeof update.title === "string" && update.title.trim().length > 0;
+        const fallbackTitle = (typeof update.kind === "string" && update.kind) || "Tool call";
+        const status = typeof update.status === "string" ? update.status : undefined;
+        const input = prettyValue(update.rawInput);
+        const output = toolContentText(update.content) ?? prettyValue(update.rawOutput);
+        activeAssistantId = null;
+        activeThoughtId = null;
         set((s) => {
           const existing = s.messages.find((m) => m.role === "tool" && m.toolCallId === toolCallId);
           if (existing) {
             return {
               messages: s.messages.map((m) =>
                 m.toolCallId === toolCallId
-                  ? { ...m, text: title !== "Tool call" ? title : m.text, toolStatus: status }
+                  ? {
+                      ...m,
+                      text: hasTitle ? (update.title as string) : m.text,
+                      toolStatus: status ?? m.toolStatus,
+                      toolKind: typeof update.kind === "string" ? update.kind : m.toolKind,
+                      toolInput: input ?? m.toolInput,
+                      toolOutput: output ?? m.toolOutput,
+                    }
                   : m,
               ),
             };
@@ -573,10 +625,12 @@ export const useAgentStore = create<AgentStore>((set, get) => {
               {
                 id: nextId("toolmsg"),
                 role: "tool",
-                text: title,
+                text: hasTitle ? (update.title as string) : fallbackTitle,
                 toolCallId,
                 toolKind: typeof update.kind === "string" ? update.kind : undefined,
-                toolStatus: status,
+                toolStatus: status ?? "in_progress",
+                toolInput: input,
+                toolOutput: output,
               },
             ],
           };
