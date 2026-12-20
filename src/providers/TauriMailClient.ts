@@ -2,6 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import type { MailClient } from "../lib/mailClient";
 import type {
   Account,
+  AgentAttachmentInput,
+  AgentAuditEntry,
+  AgentInfo,
+  AgentSessionStart,
   ComposeAttachment,
   ComposeEmailInput,
   Contact,
@@ -92,6 +96,27 @@ export const tauriMailClient: MailClient = {
   simulateIncoming: (params) => invoke<MessageDetail>("simulate_incoming", params),
   getAgentConfig: () => invoke<SystemPromptConfig>("get_agent_config"),
   updateAgentConfig: (config) => invoke<SystemPromptConfig>("update_agent_config", { config }),
+
+  listAgents: () => invoke<AgentInfo[]>("list_agents"),
+  checkAgent: (agentId) => invoke<AgentInfo>("check_agent", { agentId }),
+  installAgent: (agentId) => invoke<AgentInfo>("install_agent", { agentId }),
+  startAgentSession: (agentId, cwd, resumeSessionId) =>
+    invoke<AgentSessionStart>("agent_session_start", {
+      agentId,
+      cwd: cwd ?? null,
+      resumeSessionId: resumeSessionId ?? null,
+    }),
+  agentPrompt: (sessionId, text, attachments?: AgentAttachmentInput[]) =>
+    invoke("agent_prompt", { sessionId, text, attachments: attachments ?? [] }),
+  agentCancel: (sessionId) => invoke<void>("agent_cancel", { sessionId }),
+  agentRespondPermission: (requestId, optionId) =>
+    invoke<void>("agent_respond_permission", { requestId, optionId }),
+  agentStopSession: (sessionId) => invoke<void>("agent_session_stop", { sessionId }),
+  agentSetMode: (sessionId, modeId) => invoke("agent_set_mode", { sessionId, modeId }),
+  agentSetConfigOption: (sessionId, configId, value) =>
+    invoke("agent_set_config_option", { sessionId, configId, value }),
+  listAgentAudit: (limit) =>
+    invoke<AgentAuditEntry[]>("list_agent_audit", { limit: limit ?? null }),
   getStorageStats: () => invoke<StorageStats>("get_storage_stats"),
   vacuumDatabase: () => invoke<StorageStats>("vacuum_database"),
 };

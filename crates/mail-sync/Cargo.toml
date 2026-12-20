@@ -2,12 +2,13 @@
 name = "mail-sync"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 mail-core = { path = "../mail-core" }
 mail-rules = { path = "../mail-rules" }
 mail-ws = { path = "../mail-ws" }
-mail-agent-api = { path = "../mail-agent-api" }
 tokio.workspace = true
 tokio-rustls.workspace = true
 rustls-pki-types.workspace = true

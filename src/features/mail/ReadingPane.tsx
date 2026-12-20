@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { AppLogo } from "../../components/AppLogo";
 import { Tooltip } from "../../components/Tooltip";
 import { tauriMailClient } from "../../providers/TauriMailClient";
@@ -38,7 +39,47 @@ export function ReadingPane() {
     snoozeMessage,
     openCompose,
     openMessage,
+    loadAccountData,
   } = useMailStore();
+
+  const [draftBusy, setDraftBusy] = useState(false);
+  const isAiDraft = activeMessage?.labels?.includes("ai-draft") ?? false;
+
+  const handleSendAiDraft = async () => {
+    if (!activeMessage || draftBusy) return;
+    setDraftBusy(true);
+    try {
+      await tauriMailClient.sendMessage({
+        account_id: activeMessage.account_id,
+        to_addrs: activeMessage.to_addrs,
+        cc_addrs: activeMessage.cc_addrs,
+        subject: activeMessage.subject,
+        body_text: activeMessage.body_text,
+        body_html: activeMessage.body_html ?? null,
+        in_reply_to: activeMessage.in_reply_to ?? null,
+        thread_id: activeMessage.thread_id,
+        draft_id: activeMessage.id,
+        attachments: [],
+      });
+      toast.success("AI draft sent");
+      await loadAccountData();
+    } catch (err) {
+      toast.error(`Could not send draft: ${err}`);
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
+  const handleDiscardAiDraft = async () => {
+    if (!activeMessage || draftBusy) return;
+    setDraftBusy(true);
+    try {
+      await deleteMessages([activeMessage.id]);
+      toast.success("AI draft discarded");
+    } finally {
+      setDraftBusy(false);
+    }
+  };
 
   const [preview, setPreview] = useState<AttachmentMeta | null>(null);
   const [thread, setThread] = useState<MessageSummary[]>([]);
@@ -72,8 +113,10 @@ export function ReadingPane() {
           Select a conversation to read. Press{" "}
           <kbd className="px-1.5 py-0.5 rounded bg-[var(--sand)] text-[var(--espresso)]">Cmd+K</kbd>{" "}
           for Command Palette or{" "}
-          <kbd className="px-1.5 py-0.5 rounded bg-[var(--sand)] text-[var(--espresso)]">c</kbd> to
-          compose.
+          <kbd className="px-1.5 py-0.5 rounded bg-[var(--sand)] text-[var(--espresso)]">
+            Cmd/Ctrl+N
+          </kbd>{" "}
+          to compose.
         </p>
       </main>
     );
@@ -203,6 +246,29 @@ export function ReadingPane() {
             ))}
           </div>
         </div>
+
+        {isAiDraft && (
+          <div className="mx-5 mt-4 rounded-2xl px-4 py-3 bg-[var(--bg-selected)] border border-[var(--border-ring)] flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-[var(--espresso)]">AI draft for review</span>
+            <span className="text-[11px] text-[var(--text-secondary)] flex-1 min-w-[180px]">
+              Created by your ACP agent. Edit it or send after checking the content.
+            </span>
+            <button
+              onClick={() => void handleSendAiDraft()}
+              disabled={draftBusy}
+              className="px-3 py-1.5 rounded-xl bg-[var(--espresso)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50"
+            >
+              Send draft
+            </button>
+            <button
+              onClick={() => void handleDiscardAiDraft()}
+              disabled={draftBusy}
+              className="px-3 py-1.5 rounded-xl bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--text-primary)] text-xs font-medium disabled:opacity-50"
+            >
+              Discard
+            </button>
+          </div>
+        )}
 
         {/* Body */}
         <div className="flex-1 overflow-hidden p-6">

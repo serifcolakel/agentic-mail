@@ -30,6 +30,7 @@ crates/
   mail-rules/      Rule engine
   mail-ws/         EventBus + WS server + MailEvent enum
   mail-agent-api/  Agent harness scaffold (SystemPromptConfig, traits, registry, Noop harness)
+  mail-agent-acp/  ACP client over stdio, agent registry/installer, loopback mail MCP tool server
 src-tauri/         Tauri app: lib.rs, commands.rs, state.rs
 src/               React frontend (components, features, store, providers, lib, types.ts)
 docs/              Screenshots and docs
@@ -89,6 +90,7 @@ Frontend tests use Vitest + Testing Library with jsdom (`vitest.config.ts`, setu
 - Frontend IPC: add command wrappers in `src/providers/TauriMailClient.ts`, interface in `src/lib/mailClient.ts`, types in `src/types.ts`.
 - State: Zustand store `src/store/useMailStore.ts`; components under `src/features/**`, `src/components/**`.
 - Agent settings stub: `get_agent_config` / `update_agent_config`; UI in `src/features/integrations/SettingsDialog.tsx` (`AI Auto-Reply` tab).
+- ACP runtime: `crates/mail-agent-acp` (`agents.rs`, `session.rs`, `mcp.rs`), Tauri commands in `src-tauri/src/agent.rs` (`list_agents`, `check_agent`, `install_agent`, `agent_session_start`, `agent_prompt`, `agent_cancel`, `agent_respond_permission`, `agent_session_stop`), agent state in `AppState.agent`; frontend `src/store/agentStore.ts`, `src/features/agent/*`, Settings → Agents tab, sidebar Mail Agent button. Events: `agent-event` (Tauri) carrying ACP updates/permissions. Smoke test: `cargo run -p mail-agent-acp --example acp_smoke -- opencode "..."`.
 
 ## ACP / agentic mail direction
 
@@ -98,7 +100,7 @@ Frontend tests use Vitest + Testing Library with jsdom (`vitest.config.ts`, setu
 - `AcpAutoReplyHarness` replaces Noop when an agent is enabled; incoming mail → prompt/context → reviewable draft or opt-in send.
 - Every mutating tool call and permission decision is audited in SQLite (`agent_audit_log`).
 - Frontend: agent chat panel, permission cards, draft review in reading pane, Settings → Agents, activity feed (`MailEvent::AgentEvent`).
-- Full details: issue #1 plan comment and skill `veloxmail-acp-integration`.
+- Full details: issue #1 plan comment, skill `veloxmail-acp-integration`, and `docs/ACP.md` (architecture, tools, permissions, audit, auto-reply, security notes, manual E2E checklist).
 
 ## Guardrails
 

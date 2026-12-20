@@ -1,5 +1,6 @@
 import {
   Bell,
+  Bot,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -32,7 +33,10 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { Combobox } from "../../components/Combobox";
 import { Tooltip } from "../../components/Tooltip";
+import { useAgentStore } from "../../store/agentStore";
+import { AgentsSettings } from "../agent/AgentsSettings";
 import { PALETTES } from "../../lib/palette";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { type SettingsTab, useMailStore } from "../../store/useMailStore";
@@ -273,6 +277,12 @@ export function SettingsDialog() {
 
   // Agent config draft
   const [agentDraft, setAgentDraft] = useState<SystemPromptConfig | null>(null);
+  const agents = useAgentStore((s) => s.agents);
+  const loadAgents = useAgentStore((s) => s.loadAgents);
+
+  useEffect(() => {
+    if (settingsModal.open && settingsModal.tab === "agent") void loadAgents();
+  }, [settingsModal.open, settingsModal.tab, loadAgents]);
 
   // Account form UX
   const [showPass, setShowPass] = useState(false);
@@ -317,6 +327,7 @@ export function SettingsDialog() {
     { id: "accounts", label: "Mail Accounts", icon: <MailPlus className="w-4 h-4" /> },
     { id: "integrations", label: "Integrations", icon: <Plug className="w-4 h-4" /> },
     { id: "rules", label: "Rules Engine", icon: <Filter className="w-4 h-4" /> },
+    { id: "agents", label: "Agents", icon: <Bot className="w-4 h-4" /> },
     { id: "agent", label: "AI Auto-Reply", icon: <Sparkles className="w-4 h-4" /> },
     { id: "appearance", label: "Appearance", icon: <Settings className="w-4 h-4" /> },
     { id: "storage", label: "Storage", icon: <HardDrive className="w-4 h-4" /> },
@@ -965,6 +976,8 @@ export function SettingsDialog() {
               </div>
             )}
 
+            {settingsModal.tab === "agents" && <AgentsSettings />}
+
             {settingsModal.tab === "agent" && activeAgent && (
               <div className="flex flex-col gap-4">
                 <div className="rounded-2xl p-3.5 bg-[var(--bg-selected)] border border-[var(--border-ring)] flex items-start gap-3">
@@ -972,16 +985,55 @@ export function SettingsDialog() {
                     <Sparkles className="w-4 h-4" />
                   </span>
                   <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                    Phase 2 Agentic Auto-Reply Harness (
-                    <code className="text-[var(--espresso)]">mail-agent-api</code>). Configure the
-                    persona and system prompt for the upcoming AI auto-reply.
+                    Agentic Auto-Reply via ACP (
+                    <code className="text-[var(--espresso)]">crates/mail-agent-acp</code>). When
+                    enabled with an installed agent selected, incoming mail spawns an agent turn
+                    that inspects mail through MCP tools and creates a draft via{" "}
+                    <code className="text-[var(--espresso)]">create_draft</code>.
                   </p>
                 </div>
 
                 <SettingRow
+                  icon={<Bot className="w-4 h-4" />}
+                  title="ACP Agent"
+                  description="Agent used to process incoming mail (install/manage in Settings → Agents)."
+                >
+                  <Combobox
+                    value={activeAgent.agent_id ?? ""}
+                    onChange={(v) => setAgentDraft({ ...activeAgent, agent_id: v || null })}
+                    ariaLabel="ACP Agent"
+                    placeholder="Not selected"
+                    icon={<Bot className="w-3 h-3" />}
+                    options={agents.map((a) => ({
+                      value: a.id,
+                      label: `${a.name}${a.status === "ready" ? "" : " (not installed)"}`,
+                      icon: <Bot className="w-3 h-3" />,
+                      iconClass: "combo-ico combo-ico-agent",
+                    }))}
+                  />
+                </SettingRow>
+
+                <SettingRow
+                  icon={<ShieldAlert className="w-4 h-4" />}
+                  title="Permission policy"
+                  description="Ask: approve agent actions in chat. Auto: auto-approve allow_once and log to audit."
+                >
+                  <Combobox
+                    value={activeAgent.permission_policy === "auto" ? "auto" : "ask"}
+                    onChange={(v) => setAgentDraft({ ...activeAgent, permission_policy: v })}
+                    ariaLabel="Permission policy"
+                    searchable={false}
+                    options={[
+                      { value: "ask", label: "Ask" },
+                      { value: "auto", label: "Auto" },
+                    ]}
+                  />
+                </SettingRow>
+
+                <SettingRow
                   icon={<Sparkles className="w-4 h-4" />}
                   title="Enable Agentic Auto-Reply"
-                  description="Standby until an LLM provider is attached. The agent can draft or send replies."
+                  description="When enabled with an installed ACP agent selected, incoming mail is processed by the agent and drafted for review."
                 >
                   <Toggle
                     checked={activeAgent.enabled}
@@ -1395,11 +1447,13 @@ export function SettingsDialog() {
                 <div className="rounded-2xl border border-[var(--border-ring)] bg-[var(--bg-surface-strong)] overflow-hidden divide-y divide-[var(--border-ring)]">
                   {[
                     ["Cmd/Ctrl + K", "Open Command Palette"],
-                    ["c", "Compose new email"],
+                    ["Cmd/Ctrl + N", "Compose new email"],
+                    ["Cmd/Ctrl + Shift + A", "Open Mail Agent"],
                     ["r", "Reply to active email"],
                     ["/", "Focus search bar"],
                     ["e", "Archive active email"],
                     ["?", "Open Shortcuts dialog"],
+                    ["Esc", "Close menus and dialogs"],
                     ["Shift + Click", "Select a range of messages"],
                     ["Right Click", "Open message actions"],
                   ].map(([key, desc]) => (

@@ -359,3 +359,25 @@ pub struct BulkMessageActionResult {
     pub updated_count: usize,
     pub message_ids: Vec<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AgentAuditEntry {
+    pub id: String,
+    pub session_id: Option<String>,
+    pub account_id: Option<String>,
+    pub message_id: Option<String>,
+    pub tool_name: String,
+    pub input_summary: String,
+    pub result_summary: String,
+    pub approved_by: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AgentMemoryEntry {
+    pub id: String,
+    pub account_id: Option<String>,
+    pub contact_email: Option<String>,
+    pub content: String,
+    pub updated_at: i64,
+}

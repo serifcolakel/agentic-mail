@@ -16,6 +16,14 @@ pub struct SystemPromptConfig {
     pub auto_send: bool,
     pub require_approval_for_external: bool,
     pub max_tokens: u32,
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    #[serde(default = "default_permission_policy")]
+    pub permission_policy: String,
+}
+
+fn default_permission_policy() -> String {
+    "ask".into()
 }
 
 impl Default for SystemPromptConfig {
@@ -28,6 +36,8 @@ impl Default for SystemPromptConfig {
             auto_send: false,
             require_approval_for_external: true,
             max_tokens: 800,
+            agent_id: None,
+            permission_policy: "ask".into(),
         }
     }
 }

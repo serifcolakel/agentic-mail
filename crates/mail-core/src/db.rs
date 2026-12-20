@@ -8,10 +8,10 @@ use uuid::Uuid;
 
 use crate::error::{MailError, MailResult};
 use crate::models::{
-    Account, AccountKind, AttachmentMeta, ComposeAttachment, Contact, CreateAccountInput,
-    CreateRuleInput, CreateScheduledInput, Folder, FolderRole, MailRule, MessageDetail,
-    MessageSummary, NewMessageRecord, RuleAction, RuleCondition, RuleMatchMode,
-    ScheduledAttachmentMeta, ScheduledMessage, StorageStats, UpdateScheduledInput,
+    Account, AccountKind, AgentAuditEntry, AgentMemoryEntry, AttachmentMeta, ComposeAttachment,
+    Contact, CreateAccountInput, CreateRuleInput, CreateScheduledInput, Folder, FolderRole,
+    MailRule, MessageDetail, MessageSummary, NewMessageRecord, RuleAction, RuleCondition,
+    RuleMatchMode, ScheduledAttachmentMeta, ScheduledMessage, StorageStats, UpdateScheduledInput,
 };
 
 /// SQLite-backed mail repository tuned for minimal RAM footprint:
@@ -201,6 +201,35 @@ impl MailStore {
             CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
                 DELETE FROM messages_fts WHERE message_id = old.id;
             END;
+            "#,
+            r#"
+            CREATE TABLE IF NOT EXISTS agent_memory (
+                id TEXT PRIMARY KEY,
+                account_id TEXT,
+                contact_email TEXT,
+                content TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            "#,
+            r#"
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_memory_contact
+                ON agent_memory(account_id, contact_email);
+            "#,
+            r#"
+            CREATE TABLE IF NOT EXISTS agent_audit_log (
+                id TEXT PRIMARY KEY,
+                session_id TEXT,
+                account_id TEXT,
+                message_id TEXT,
+                tool_name TEXT NOT NULL,
+                input_summary TEXT NOT NULL,
+                result_summary TEXT NOT NULL,
+                approved_by TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            "#,
+            r#"
+            CREATE INDEX IF NOT EXISTS idx_agent_audit_created ON agent_audit_log(created_at DESC);
             "#,
             r#"
             CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF subject, body_text ON messages BEGIN
@@ -540,34 +569,32 @@ impl MailStore {
         limit: i64,
         offset: i64,
     ) -> MailResult<Vec<MessageSummary>> {
-        let mut query = String::from(
+        let mut builder: QueryBuilder<Sqlite> = QueryBuilder::new(
             r#"
             SELECT id, account_id, folder_id, thread_id, message_id_header,
                    from_name, from_addr, to_addrs_json, subject, snippet,
                    date_ts, is_read, is_starred, has_attachments, labels_json
             FROM messages
-            WHERE account_id = ?
-            "#,
+            WHERE account_id = "#,
         );
+        builder.push_bind(account_id);
 
-        if folder_id.is_some() {
-            query.push_str(" AND folder_id = ?");
+        if let Some(fid) = folder_id {
+            builder.push(" AND folder_id = ").push_bind(fid);
         }
         if starred_only {
-            query.push_str(" AND is_starred = 1");
+            builder.push(" AND is_starred = 1");
         }
         if unread_only {
-            query.push_str(" AND is_read = 0");
+            builder.push(" AND is_read = 0");
         }
-        query.push_str(" ORDER BY date_ts DESC LIMIT ? OFFSET ?");
+        builder
+            .push(" ORDER BY date_ts DESC LIMIT ")
+            .push_bind(limit)
+            .push(" OFFSET ")
+            .push_bind(offset);
 
-        let mut q = sqlx::query(&query).bind(account_id);
-        if let Some(fid) = folder_id {
-            q = q.bind(fid);
-        }
-        q = q.bind(limit).bind(offset);
-
-        let rows = q.fetch_all(&self.pool).await?;
+        let rows = builder.build().fetch_all(&self.pool).await?;
         Ok(rows.into_iter().map(|r| row_to_summary(&r)).collect())
     }
 
@@ -1511,6 +1538,105 @@ fn make_snippet(body: &str) -> String {
     }
 }
 
+impl MailStore {
+    pub async fn record_agent_audit(&self, entry: &AgentAuditEntry) -> MailResult<()> {
+        sqlx::query(
+            r#"
+            INSERT INTO agent_audit_log
+                (id, session_id, account_id, message_id, tool_name, input_summary, result_summary, approved_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "#,
+        )
+        .bind(&entry.id)
+        .bind(&entry.session_id)
+        .bind(&entry.account_id)
+        .bind(&entry.message_id)
+        .bind(&entry.tool_name)
+        .bind(&entry.input_summary)
+        .bind(&entry.result_summary)
+        .bind(&entry.approved_by)
+        .bind(entry.created_at)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn save_agent_memory(
+        &self,
+        account_id: Option<&str>,
+        contact_email: &str,
+        content: &str,
+    ) -> MailResult<()> {
+        let email = contact_email.trim().to_ascii_lowercase();
+        let now = Utc::now().timestamp();
+        sqlx::query(
+            r#"
+            INSERT INTO agent_memory (id, account_id, contact_email, content, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(account_id, contact_email)
+            DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at
+            "#,
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(account_id)
+        .bind(&email)
+        .bind(content)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_agent_memory(
+        &self,
+        account_id: Option<&str>,
+        contact_email: Option<&str>,
+        limit: i64,
+    ) -> MailResult<Vec<AgentMemoryEntry>> {
+        let rows = sqlx::query_as::<_, AgentMemoryEntry>(
+            r#"
+            SELECT id, account_id, contact_email, content, updated_at
+            FROM agent_memory
+            ORDER BY updated_at DESC
+            LIMIT 200
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let email_filter = contact_email.map(|e| e.trim().to_ascii_lowercase());
+        let filtered = rows
+            .into_iter()
+            .filter(|r| {
+                account_id
+                    .map(|a| r.account_id.as_deref() == Some(a))
+                    .unwrap_or(true)
+                    && email_filter
+                        .as_ref()
+                        .map(|e| r.contact_email.as_deref() == Some(e.as_str()))
+                        .unwrap_or(true)
+            })
+            .take(limit.clamp(1, 100) as usize)
+            .collect();
+        Ok(filtered)
+    }
+
+    pub async fn list_agent_audit(&self, limit: i64) -> MailResult<Vec<AgentAuditEntry>> {
+        let rows = sqlx::query_as::<_, AgentAuditEntry>(
+            r#"
+            SELECT id, session_id, account_id, message_id, tool_name,
+                   input_summary, result_summary, approved_by, created_at
+            FROM agent_audit_log
+            ORDER BY created_at DESC
+            LIMIT ?
+            "#,
+        )
+        .bind(limit.clamp(1, 500))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1633,5 +1759,25 @@ mod tests {
         store.toggle_rule(&rule.id, false).await.unwrap();
         let rules = store.list_rules(&account.id).await.unwrap();
         assert!(!rules[0].enabled);
+    }
+    #[tokio::test]
+    async fn test_agent_audit_log() {
+        let store = MailStore::open_in_memory().await.unwrap();
+        let entry = AgentAuditEntry {
+            id: "audit-1".into(),
+            session_id: Some("sess-1".into()),
+            account_id: None,
+            message_id: None,
+            tool_name: "create_draft".into(),
+            input_summary: "{}".into(),
+            result_summary: "ok".into(),
+            approved_by: "agent".into(),
+            created_at: 1700000000,
+        };
+        store.record_agent_audit(&entry).await.unwrap();
+        let rows = store.list_agent_audit(10).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].tool_name, "create_draft");
+        assert_eq!(rows[0].approved_by, "agent");
     }
 }

@@ -1,5 +1,9 @@
 import type {
   Account,
+  AgentAttachmentInput,
+  AgentAuditEntry,
+  AgentInfo,
+  AgentSessionStart,
   ComposeAttachment,
   ComposeEmailInput,
   Contact,
@@ -83,6 +87,26 @@ export interface MailClient {
 
   getAgentConfig(): Promise<SystemPromptConfig>;
   updateAgentConfig(config: SystemPromptConfig): Promise<SystemPromptConfig>;
+
+  listAgents(): Promise<AgentInfo[]>;
+  checkAgent(agentId: string): Promise<AgentInfo>;
+  installAgent(agentId: string): Promise<AgentInfo>;
+  startAgentSession(
+    agentId: string,
+    cwd?: string,
+    resumeSessionId?: string,
+  ): Promise<AgentSessionStart>;
+  agentPrompt(
+    sessionId: string,
+    text: string,
+    attachments?: AgentAttachmentInput[],
+  ): Promise<unknown>;
+  agentCancel(sessionId: string): Promise<void>;
+  agentRespondPermission(requestId: string, optionId: string | null): Promise<void>;
+  agentStopSession(sessionId: string): Promise<void>;
+  agentSetMode(sessionId: string, modeId: string): Promise<unknown>;
+  agentSetConfigOption(sessionId: string, configId: string, value: string): Promise<unknown>;
+  listAgentAudit(limit?: number): Promise<AgentAuditEntry[]>;
   getStorageStats(): Promise<StorageStats>;
   vacuumDatabase(): Promise<StorageStats>;
 }

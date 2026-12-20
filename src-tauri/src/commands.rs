@@ -747,5 +747,7 @@ pub async fn update_agent_config(
 ) -> Result<SystemPromptConfig, String> {
     let mut guard = state.agent_registry.write().await;
     guard.config = config.clone();
+    drop(guard);
+    *state.agent.permission_policy.write().await = config.permission_policy.clone();
     Ok(config)
 }

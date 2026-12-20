@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod commands;
 pub mod state;
 
@@ -58,7 +59,27 @@ pub fn run() {
                 (store, bus, ws_url)
             });
 
-            app.manage(AppState::new(store, bus, ws_url));
+            let agent_runtime = std::sync::Arc::new(agent::AgentRuntime::new(data_dir.clone()));
+            let acp_harness: std::sync::Arc<dyn mail_agent_api::AutoReplyHarness> =
+                std::sync::Arc::new(agent::AcpAutoReplyHarness::new(
+                    app.handle().clone(),
+                    store.clone(),
+                    bus.clone(),
+                    agent_runtime.clone(),
+                ));
+            let state = AppState::new(store, bus, ws_url, agent_runtime, acp_harness.clone());
+            let auto_app = app.handle().clone();
+            let auto_store = state.store.clone();
+            let auto_bus = state.bus.clone();
+            let auto_registry = state.agent_registry.clone();
+            app.manage(state);
+            agent::spawn_auto_reply_worker(
+                auto_app,
+                auto_store,
+                auto_bus,
+                auto_registry,
+                acp_harness,
+            );
 
             // Keep running in the background: closing the window hides it to
             // the tray so watchers/scheduler keep syncing and notifying.
@@ -176,6 +197,17 @@ pub fn run() {
             commands::update_agent_config,
             commands::get_storage_stats,
             commands::vacuum_database,
+            agent::list_agents,
+            agent::check_agent,
+            agent::install_agent,
+            agent::agent_session_start,
+            agent::agent_prompt,
+            agent::agent_cancel,
+            agent::agent_respond_permission,
+            agent::agent_set_mode,
+            agent::agent_set_config_option,
+            agent::agent_session_stop,
+            agent::list_agent_audit,
         ])
         .run(tauri::generate_context!())
         .expect("error while running VeloxMail");

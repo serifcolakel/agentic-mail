@@ -195,6 +195,8 @@ export interface SystemPromptConfig {
   auto_send: boolean;
   require_approval_for_external: boolean;
   max_tokens: number;
+  agent_id: string | null;
+  permission_policy: "ask" | "auto" | string;
 }
 
 export type MailEvent =
@@ -239,4 +241,125 @@ export interface IntegrationItem {
   description: string;
   connected: boolean;
   scopes: string[];
+}
+
+export interface AgentInfo {
+  id: string;
+  name: string;
+  description: string;
+  installed: boolean;
+  status: "ready" | "not_installed" | "error" | string;
+  version: string | null;
+  command: string;
+  args: string[];
+  install_method: "npm" | "manual" | string;
+  install_url: string | null;
+  custom: boolean;
+  error: string | null;
+}
+
+export interface AgentConfigOptionValue {
+  value: string;
+  name?: string;
+  description?: string;
+}
+
+export interface AgentConfigOption {
+  id: string;
+  name?: string;
+  description?: string;
+  category?: string;
+  type?: string;
+  currentValue?: string;
+  options?: AgentConfigOptionValue[];
+}
+
+export interface AgentMode {
+  id: string;
+  name?: string;
+  description?: string;
+}
+
+export interface AgentModes {
+  currentModeId?: string;
+  availableModes?: AgentMode[];
+}
+
+export interface AgentSessionStart {
+  session_id: string;
+  resumed?: boolean;
+  modes: AgentModes | null;
+  config_options: AgentConfigOption[] | null;
+  agent_capabilities: unknown;
+  session_meta: unknown;
+  mcp_enabled: boolean;
+}
+
+export interface AgentAttachmentInput {
+  name: string;
+  mimeType: string;
+  dataBase64: string;
+}
+
+export interface AgentPermissionOption {
+  optionId: string;
+  name: string;
+  kind: string;
+}
+
+export type AgentEvent =
+  | {
+      type: "update";
+      session_id: string;
+      update: Record<string, unknown>;
+    }
+  | {
+      type: "permission";
+      request_id: string;
+      session_id: string;
+      tool_call: Record<string, unknown>;
+      options: AgentPermissionOption[];
+    }
+  | {
+      type: "permission_auto";
+      request_id: string;
+      session_id: string;
+      tool_call: Record<string, unknown>;
+      option_id: string;
+    }
+  | { type: "prompt_done"; session_id: string; stop_reason: string | null }
+  | { type: "exited"; session_id: string; message: string }
+  | { type: "error"; message: string };
+
+export interface AgentAuditEntry {
+  id: string;
+  session_id: string | null;
+  account_id: string | null;
+  message_id: string | null;
+  tool_name: string;
+  input_summary: string;
+  result_summary: string;
+  approved_by: string;
+  created_at: number;
+}
+
+export interface AgentActivityItem {
+  messageId: string;
+  accountId: string;
+  summary: string;
+  ts: number;
+}
+
+export interface AgentTokenUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  thoughtTokens?: number;
+  cachedReadTokens?: number;
+  totalTokens?: number;
+}
+
+export interface AgentContextUsage {
+  used: number;
+  size: number;
+  cost?: { amount?: number; currency?: string } | null;
 }

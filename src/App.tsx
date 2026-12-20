@@ -7,6 +7,7 @@ import { SplashScreen, WelcomeScreen } from "./components/SplashScreen";
 import { ComposeModal } from "./features/compose/ComposeModal";
 import { ScheduledModal } from "./features/compose/ScheduledModal";
 import { SettingsDialog } from "./features/integrations/SettingsDialog";
+import { AgentChatPanel } from "./features/agent/AgentChatPanel";
 import { MessageList } from "./features/mail/MessageList";
 import { ReadingPane } from "./features/mail/ReadingPane";
 import { Sidebar } from "./features/mail/Sidebar";
@@ -67,6 +68,7 @@ export function App() {
       <div className="relative h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         <WelcomeScreen />
         <SettingsDialog />
+        <AgentChatPanel />
         <Toaster position="bottom-right" richColors />
       </div>
     );
@@ -142,6 +144,7 @@ export function App() {
       <ComposeModal />
       <ScheduledModal />
       <SettingsDialog />
+      <AgentChatPanel />
       <CommandPalette />
       <Toaster position="bottom-right" richColors />
     </div>

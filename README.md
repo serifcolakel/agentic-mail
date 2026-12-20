@@ -36,13 +36,16 @@ viewer, and streams updates to the UI over a WebSocket hub.
 - **Heuristic spam filtering** — lightweight sender / subject / body scoring routes obvious junk
   to the Spam folder.
 - **Desktop notifications**, keyboard shortcuts, command palette, and storage stats (with VACUUM).
+- **ACP Mail Agent** — chat with OpenCode / Claude Code / Codex / Kiro / Cursor over the
+  Agent Client Protocol, with a loopback mail MCP tool server, Ask/Auto permission guardrails,
+  audit log, auto-reply drafts, AI draft review, chat history and session resume.
 
 ## Tech stack
 
 | Layer | Technology |
 | --- | --- |
 | Desktop shell | Tauri v2 |
-| Backend | Rust (`mail-core`, `mail-sync`, `mail-rules`, `mail-ws`, `mail-agent-api`) |
+| Backend | Rust (`mail-core`, `mail-sync`, `mail-rules`, `mail-ws`, `mail-agent-api`, `mail-agent-acp`) |
 | Database | SQLite via `sqlx` (WAL mode, FTS5) |
 | Mail | `async-imap`, `lettre`, `mail-parser`, `rustls` |
 | Frontend | React 19, TypeScript, Vite |
@@ -72,6 +75,25 @@ The Vite dev server runs on `http://localhost:1425`; Tauri opens the desktop win
 npm run tauri build
 ```
 
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Cmd/Ctrl + K` | Open command palette |
+| `Cmd/Ctrl + N` | Compose new email |
+| `Cmd/Ctrl + Shift + A` | Open Mail Agent |
+| `r` | Reply to the active email |
+| `/` | Focus the search bar |
+| `e` | Archive the active email |
+| `?` | Open the shortcuts dialog |
+| `Esc` | Close menus, popovers and dialogs |
+| `Shift + Click` | Select a range of messages |
+| `Right Click` | Open message actions |
+
+Single-key shortcuts are disabled while typing in inputs/textareas. Mail Agent composer:
+`Enter` sends, `Shift+Enter` inserts a newline, and the Send button becomes a red Stop
+button while the agent is streaming.
+
 ## Configuration
 
 1. Open **Settings → Accounts & IMAP**.
@@ -98,7 +120,8 @@ npm run tauri build
     ├── mail-sync/           # IMAP sync, SMTP send, scheduler, demo seeding
     ├── mail-rules/          # Rule engine
     ├── mail-ws/             # WebSocket hub + event bus
-    └── mail-agent-api/      # AI auto-reply harness (Phase 2)
+    ├── mail-agent-api/      # AI auto-reply harness traits
+    └── mail-agent-acp/      # ACP client, agent registry, mail MCP server
 ```
 
 ## Security notes
@@ -114,7 +137,8 @@ npm run tauri build
 
 - Full-history sync is available from **Settings → Storage → Sync all mail**, and runs
   automatically for newly added accounts.
-- The AI auto-reply harness is scaffolded; wiring an LLM provider is a future step.
+- Agentic mail runs on ACP: incoming mail is processed by the selected agent through the
+  mail MCP tools and produces reviewable drafts (see `docs/ACP.md`).
 - **Agentic mail roadmap:** [Issue #1 — AI auto-reply harness, tool calling & memory](https://github.com/serifcolakel/agentic-mail/issues/1)
 
 ## Author
