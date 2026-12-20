@@ -2,24 +2,30 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { tauriMailClient } from "../providers/TauriMailClient";
 import type {
+  AgentAttachmentInput,
   AgentConfigOption,
+  AgentContextUsage,
   AgentEvent,
   AgentInfo,
   AgentModes,
   AgentPermissionOption,
   AgentSessionStart,
+  AgentTokenUsage,
 } from "../types";
 
 export interface AgentChatMessage {
   id: string;
   role: "user" | "assistant" | "thought" | "tool" | "system";
   text: string;
+  createdAt?: number;
   streaming?: boolean;
   toolCallId?: string;
   toolKind?: string;
   toolStatus?: string;
   toolInput?: string;
   toolOutput?: string;
+  attachments?: { name: string; mimeType?: string; size?: number }[];
+  approval?: "approved" | "rejected" | "auto";
 }
 
 export interface AgentPermissionRequest {
@@ -96,6 +102,10 @@ function toolContentText(content: unknown): string | undefined {
             return [rec.path, rec.oldText, rec.newText].filter(Boolean).join("\n");
           }
           if (typeof rec.content === "string") return rec.content;
+          if (rec.content && typeof rec.content === "object") {
+            const inner = rec.content as Record<string, unknown>;
+            if (typeof inner.text === "string") return inner.text;
+          }
           return prettyValue(rec) ?? "";
         }
         return "";
@@ -126,6 +136,8 @@ interface AgentStore {
   permissions: AgentPermissionRequest[];
   chatError: string | null;
   history: ChatSessionRecord[];
+  tokenUsage: AgentTokenUsage | null;
+  contextUsage: AgentContextUsage | null;
 
   loadAgents: () => Promise<void>;
   checkAgent: (id: string) => Promise<void>;
@@ -135,11 +147,17 @@ interface AgentStore {
   closeChat: () => void;
   loadHistory: (agentId?: string) => void;
   restoreHistory: (record: ChatSessionRecord) => Promise<void>;
+  deleteHistory: (record: ChatSessionRecord) => Promise<void>;
+  resetChat: () => Promise<void>;
   startSession: (
     agentId: string,
     opts?: { fresh?: boolean; resumeId?: string; prefill?: AgentChatMessage[] },
   ) => Promise<boolean>;
-  sendPrompt: (text: string) => Promise<void>;
+  sendPrompt: (
+    text: string,
+    attachments?: AgentAttachmentInput[],
+    context?: string,
+  ) => Promise<void>;
   cancel: () => Promise<void>;
   respondPermission: (requestId: string, optionId: string | null) => Promise<void>;
   stopSession: () => Promise<void>;
@@ -178,6 +196,8 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     permissions: [],
     chatError: null,
     history: [],
+    tokenUsage: null,
+    contextUsage: null,
 
     loadAgents: async () => {
       set({ loadingAgents: true, agentsError: null });
@@ -239,6 +259,8 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         permissions: [],
         chatError: null,
         history: readHistory(id),
+        tokenUsage: null,
+        contextUsage: null,
       });
     },
 
@@ -270,6 +292,48 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       }
     },
 
+    deleteHistory: async (record) => {
+      const list = readHistory(record.agentId).filter((r) => r.id !== record.id);
+      localStorage.setItem(historyKey(record.agentId), JSON.stringify(list));
+      const s = get();
+      if (s.session?.session_id === record.id) {
+        await tauriMailClient.agentStopSession(s.session.session_id).catch(() => {});
+        activeAssistantId = null;
+        activeThoughtId = null;
+        set({
+          history: list,
+          session: null,
+          running: false,
+          permissions: [],
+          messages: [],
+          chatError: null,
+        });
+      } else {
+        set({ history: list });
+      }
+    },
+
+    resetChat: async () => {
+      const s = get();
+      if (s.selectedAgentId) {
+        localStorage.removeItem(`velox_agent_session_${s.selectedAgentId}`);
+      }
+      if (s.session) {
+        await tauriMailClient.agentStopSession(s.session.session_id).catch(() => {});
+      }
+      activeAssistantId = null;
+      activeThoughtId = null;
+      set({
+        session: null,
+        running: false,
+        permissions: [],
+        messages: [],
+        chatError: null,
+        tokenUsage: null,
+        contextUsage: null,
+      });
+    },
+
     startSession: async (agentId, opts = {}) => {
       const existing = get().session;
       if (existing) {
@@ -284,6 +348,8 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         running: false,
         permissions: [],
         messages: [],
+        tokenUsage: null,
+        contextUsage: null,
       });
       const storageKey = `velox_agent_session_${agentId}`;
       const resumeId = opts.fresh ? null : (opts.resumeId ?? localStorage.getItem(storageKey));
@@ -306,6 +372,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
               id: nextId("sys"),
               role: "system",
               text: `${session.resumed ? "Resumed" : "Connected to"} ${agent?.name ?? agentId}.${session.mcp_enabled ? " Mail tools are enabled." : ""}`,
+              createdAt: Date.now(),
             },
           ],
         });
@@ -316,16 +383,18 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       }
     },
 
-    sendPrompt: async (text) => {
+    sendPrompt: async (text, attachments, context) => {
       const trimmed = text.trim();
-      if (!trimmed) return;
+      const files = attachments ?? [];
+      if (!trimmed && files.length === 0) return;
+      const promptText = [trimmed, context?.trim()].filter(Boolean).join("\n\n");
       const agentId = get().selectedAgentId;
       if (!agentId) {
         set({ chatError: "Select an agent first in Settings → Agents." });
         return;
       }
       if (!get().session) {
-        const ok = await get().startSession(agentId);
+        const ok = await get().startSession(agentId, { fresh: true });
         if (!ok) return;
       }
       const session = get().session;
@@ -336,19 +405,50 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       set((s) => ({
         running: true,
         chatError: null,
-        messages: [...s.messages, { id: nextId("user"), role: "user", text: trimmed }],
+        messages: [
+          ...s.messages,
+          {
+            id: nextId("user"),
+            role: "user",
+            text: trimmed,
+            createdAt: Date.now(),
+            ...(files.length > 0
+              ? {
+                  attachments: files.map((f) => ({
+                    name: f.name,
+                    mimeType: f.mimeType,
+                  })),
+                }
+              : {}),
+          },
+        ],
       }));
       saveCurrent();
       try {
-        await tauriMailClient.agentPrompt(session.session_id, trimmed);
-        set({ running: false });
+        const result = (await tauriMailClient.agentPrompt(
+          session.session_id,
+          promptText,
+          files,
+        )) as {
+          usage?: AgentTokenUsage;
+        } | null;
+        const usage = result && typeof result === "object" ? result.usage : null;
+        set({
+          running: false,
+          ...(usage && typeof usage === "object" ? { tokenUsage: usage } : {}),
+        });
       } catch (err) {
         set((s) => ({
           running: false,
           chatError: String(err),
           messages: [
             ...s.messages,
-            { id: nextId("sys"), role: "system", text: `Agent error: ${String(err)}` },
+            {
+              id: nextId("sys"),
+              role: "system",
+              text: `Agent error: ${String(err)}`,
+              createdAt: Date.now(),
+            },
           ],
         }));
       }
@@ -361,14 +461,36 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     },
 
     respondPermission: async (requestId, optionId) => {
+      const request = get().permissions.find((p) => p.requestId === requestId);
+      const option = request?.options.find((o) => o.optionId === optionId);
       try {
         await tauriMailClient.agentRespondPermission(requestId, optionId);
       } catch (err) {
         toast.error(`Could not answer permission: ${err}`);
       }
+      const title = request?.title ?? "permission request";
+      const isRejected =
+        !optionId ||
+        option?.kind === "reject_once" ||
+        option?.kind === "reject_always" ||
+        optionId === "reject";
+      const text = isRejected
+        ? `You rejected "${title}"${option ? ` (${option.name})` : ""}`
+        : `You approved "${title}"${option ? ` (${option.name})` : ""}`;
       set((s) => ({
         permissions: s.permissions.filter((p) => p.requestId !== requestId),
+        messages: [
+          ...s.messages,
+          {
+            id: nextId("sys"),
+            role: "system",
+            text,
+            createdAt: Date.now(),
+            approval: isRejected ? "rejected" : "approved",
+          },
+        ],
       }));
+      saveCurrent();
     },
 
     stopSession: async () => {
@@ -383,7 +505,10 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         session: null,
         running: false,
         permissions: [],
-        messages: [...s.messages, { id: nextId("sys"), role: "system", text: "Session stopped." }],
+        messages: [
+          ...s.messages,
+          { id: nextId("sys"), role: "system", text: "Session stopped.", createdAt: Date.now() },
+        ],
       }));
     },
 
@@ -477,7 +602,9 @@ export const useAgentStore = create<AgentStore>((set, get) => {
             {
               id: nextId("sys"),
               role: "system",
-              text: `Auto-approved ${title} (${event.option_id})`,
+              text: `Auto-approved "${title}" (${event.option_id})`,
+              createdAt: Date.now(),
+              approval: "auto",
             },
           ],
         }));
@@ -508,7 +635,10 @@ export const useAgentStore = create<AgentStore>((set, get) => {
           session: null,
           permissions: [],
           chatError: event.message,
-          messages: [...s.messages, { id: nextId("sys"), role: "system", text: event.message }],
+          messages: [
+            ...s.messages,
+            { id: nextId("sys"), role: "system", text: event.message, createdAt: Date.now() },
+          ],
         }));
         return;
       }
@@ -545,6 +675,16 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         return;
       }
 
+      if (kind === "usage_update") {
+        const used = typeof update.used === "number" ? update.used : null;
+        const size = typeof update.size === "number" ? update.size : null;
+        if (used !== null && size !== null) {
+          const cost = update.cost as { amount?: number; currency?: string } | undefined;
+          set({ contextUsage: { used, size, cost: cost ?? null } });
+        }
+        return;
+      }
+
       if (kind === "agent_message_chunk") {
         const content = update.content as { type?: string; text?: string } | undefined;
         const text = content?.type === "text" ? (content.text ?? "") : "";
@@ -563,7 +703,12 @@ export const useAgentStore = create<AgentStore>((set, get) => {
           }
           const id = nextId("assistant");
           activeAssistantId = id;
-          return { messages: [...s.messages, { id, role: "assistant", text, streaming: true }] };
+          return {
+            messages: [
+              ...s.messages,
+              { id, role: "assistant", text, streaming: true, createdAt: Date.now() },
+            ],
+          };
         });
         return;
       }
@@ -586,7 +731,12 @@ export const useAgentStore = create<AgentStore>((set, get) => {
           }
           const id = nextId("thought");
           activeThoughtId = id;
-          return { messages: [...s.messages, { id, role: "thought", text, streaming: true }] };
+          return {
+            messages: [
+              ...s.messages,
+              { id, role: "thought", text, streaming: true, createdAt: Date.now() },
+            ],
+          };
         });
         return;
       }
@@ -599,8 +749,13 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         const status = typeof update.status === "string" ? update.status : undefined;
         const input = prettyValue(update.rawInput);
         const output = toolContentText(update.content) ?? prettyValue(update.rawOutput);
-        activeAssistantId = null;
-        activeThoughtId = null;
+        const isNewToolCall = !get().messages.some(
+          (m) => m.role === "tool" && m.toolCallId === toolCallId,
+        );
+        if (isNewToolCall) {
+          activeAssistantId = null;
+          activeThoughtId = null;
+        }
         set((s) => {
           const existing = s.messages.find((m) => m.role === "tool" && m.toolCallId === toolCallId);
           if (existing) {
@@ -626,6 +781,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
                 id: nextId("toolmsg"),
                 role: "tool",
                 text: hasTitle ? (update.title as string) : fallbackTitle,
+                createdAt: Date.now(),
                 toolCallId,
                 toolKind: typeof update.kind === "string" ? update.kind : undefined,
                 toolStatus: status ?? "in_progress",

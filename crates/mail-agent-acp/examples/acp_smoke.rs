@@ -17,7 +17,6 @@ impl MailToolHandler for DummyTools {
         ]))
     }
 }
-use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::{timeout, Duration};
 
@@ -99,11 +98,7 @@ async fn main() {
                             let _ = std::io::stdout().flush();
                         }
                     } else {
-                        println!(
-                            "\n[update] {} {}",
-                            kind,
-                            json!({"title": update.get("title"), "status": update.get("status")})
-                        );
+                        println!("\n[update] {} {}", kind, update);
                     }
                 }
                 AgentEvent::PermissionAuto {

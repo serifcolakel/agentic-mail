@@ -1007,6 +1007,8 @@ export function SettingsDialog() {
                     options={agents.map((a) => ({
                       value: a.id,
                       label: `${a.name}${a.status === "ready" ? "" : " (not installed)"}`,
+                      icon: <Bot className="w-3 h-3" />,
+                      iconClass: "combo-ico combo-ico-agent",
                     }))}
                   />
                 </SettingRow>
@@ -1445,11 +1447,13 @@ export function SettingsDialog() {
                 <div className="rounded-2xl border border-[var(--border-ring)] bg-[var(--bg-surface-strong)] overflow-hidden divide-y divide-[var(--border-ring)]">
                   {[
                     ["Cmd/Ctrl + K", "Open Command Palette"],
-                    ["c", "Compose new email"],
+                    ["Cmd/Ctrl + N", "Compose new email"],
+                    ["Cmd/Ctrl + Shift + A", "Open Mail Agent"],
                     ["r", "Reply to active email"],
                     ["/", "Focus search bar"],
                     ["e", "Archive active email"],
                     ["?", "Open Shortcuts dialog"],
+                    ["Esc", "Close menus and dialogs"],
                     ["Shift + Click", "Select a range of messages"],
                     ["Right Click", "Open message actions"],
                   ].map(([key, desc]) => (

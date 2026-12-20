@@ -1,5 +1,6 @@
 import type {
   Account,
+  AgentAttachmentInput,
   AgentAuditEntry,
   AgentInfo,
   AgentSessionStart,
@@ -95,7 +96,11 @@ export interface MailClient {
     cwd?: string,
     resumeSessionId?: string,
   ): Promise<AgentSessionStart>;
-  agentPrompt(sessionId: string, text: string): Promise<unknown>;
+  agentPrompt(
+    sessionId: string,
+    text: string,
+    attachments?: AgentAttachmentInput[],
+  ): Promise<unknown>;
   agentCancel(sessionId: string): Promise<void>;
   agentRespondPermission(requestId: string, optionId: string | null): Promise<void>;
   agentStopSession(sessionId: string): Promise<void>;

@@ -3,6 +3,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use serde::Deserialize;
+
 use mail_agent_acp::{
     AgentEvent, AgentInfo, AgentSession, MailToolHandler, McpServer, PermissionPolicy,
     PermissionRegistry, SessionStart,
@@ -42,6 +45,23 @@ impl AgentRuntime {
             permission_policy: Arc::new(RwLock::new("ask".to_string())),
         }
     }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAttachmentInput {
+    pub name: String,
+    pub mime_type: Option<String>,
+    pub data_base64: String,
+}
+
+#[derive(Debug, Clone)]
+struct SavedAttachment {
+    path: String,
+    name: String,
+    mime_type: String,
+    size: usize,
+    data_base64: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,13 +129,6 @@ pub struct StoreToolHandler {
     pub session_id: Arc<Mutex<Option<String>>>,
     pub approval: Arc<dyn ToolApproval>,
     pub draft_collector: Option<DraftCollector>,
-}
-
-fn is_mutating_tool(tool: &str) -> bool {
-    matches!(
-        tool,
-        "create_draft" | "move_messages" | "create_rule" | "save_agent_memory"
-    )
 }
 
 fn mutating_title(tool: &str, args: &Value) -> String {
@@ -424,36 +437,33 @@ async fn dispatch_tool(
 #[async_trait::async_trait]
 impl MailToolHandler for StoreToolHandler {
     async fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
-        let mut approved_by = "agent";
-        if is_mutating_tool(tool) {
-            let title = mutating_title(tool, &args);
-            match self.approval.approve(tool, &title, &args).await {
-                ApprovalOutcome::Auto => approved_by = "auto",
-                ApprovalOutcome::User => approved_by = "user",
-                ApprovalOutcome::Denied => {
-                    let session_id = self.session_id.lock().await.clone();
-                    let account_id = args
-                        .get("account_id")
-                        .and_then(|v| v.as_str())
-                        .map(String::from);
-                    let entry = AgentAuditEntry {
-                        id: Uuid::new_v4().to_string(),
-                        session_id,
-                        account_id,
-                        message_id: None,
-                        tool_name: tool.to_string(),
-                        input_summary: truncate(&args.to_string(), 500),
-                        result_summary: "denied by user".into(),
-                        approved_by: "denied".into(),
-                        created_at: chrono::Utc::now().timestamp(),
-                    };
-                    if let Err(err) = self.store.record_agent_audit(&entry).await {
-                        tracing::warn!("failed to record denied audit: {err}");
-                    }
-                    return Err(format!("User denied action: {title}"));
+        let title = mutating_title(tool, &args);
+        let approved_by = match self.approval.approve(tool, &title, &args).await {
+            ApprovalOutcome::Auto => "auto",
+            ApprovalOutcome::User => "user",
+            ApprovalOutcome::Denied => {
+                let session_id = self.session_id.lock().await.clone();
+                let account_id = args
+                    .get("account_id")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                let entry = AgentAuditEntry {
+                    id: Uuid::new_v4().to_string(),
+                    session_id,
+                    account_id,
+                    message_id: None,
+                    tool_name: tool.to_string(),
+                    input_summary: truncate(&args.to_string(), 500),
+                    result_summary: "denied by user".into(),
+                    approved_by: "denied".into(),
+                    created_at: chrono::Utc::now().timestamp(),
+                };
+                if let Err(err) = self.store.record_agent_audit(&entry).await {
+                    tracing::warn!("failed to record denied audit: {err}");
                 }
+                return Err(format!("User denied action: {title}"));
             }
-        }
+        };
         let result = dispatch_tool(&self.store, &self.bus, tool, args.clone()).await;
         let session_id = self.session_id.lock().await.clone();
         let account_id = args
@@ -670,11 +680,101 @@ pub async fn agent_session_start(
     Ok(start)
 }
 
+fn sanitize_attachment_name(name: &str, index: usize) -> String {
+    let raw = std::path::Path::new(name)
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("attachment");
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ' | '(' | ')') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let base = if cleaned.trim().is_empty() {
+        "attachment".to_string()
+    } else {
+        cleaned
+    };
+    format!("{index}-{base}")
+}
+
+fn guess_mime_type(name: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else if lower.ends_with(".pdf") {
+        "application/pdf"
+    } else if lower.ends_with(".xlsx") {
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    } else if lower.ends_with(".xls") {
+        "application/vnd.ms-excel"
+    } else if lower.ends_with(".csv") {
+        "text/csv"
+    } else if lower.ends_with(".docx") {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    } else if lower.ends_with(".txt") || lower.ends_with(".md") {
+        "text/plain"
+    } else if lower.ends_with(".json") {
+        "application/json"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+fn save_agent_attachments(
+    data_dir: &std::path::Path,
+    attachments: &[AgentAttachmentInput],
+) -> Result<Vec<SavedAttachment>, String> {
+    if attachments.is_empty() {
+        return Ok(Vec::new());
+    }
+    let dir = data_dir
+        .join("agent_attachments")
+        .join(Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create attachment dir: {e}"))?;
+    let mut saved = Vec::with_capacity(attachments.len());
+    for (index, attachment) in attachments.iter().enumerate() {
+        let raw = attachment.data_base64.trim();
+        let payload = raw.split_once(",").map(|(_, rest)| rest).unwrap_or(raw);
+        let bytes = BASE64
+            .decode(payload.trim())
+            .map_err(|e| format!("Invalid attachment data for {}: {e}", attachment.name))?;
+        let name = sanitize_attachment_name(&attachment.name, index + 1);
+        let path = dir.join(&name);
+        std::fs::write(&path, &bytes).map_err(|e| format!("Failed to save attachment: {e}"))?;
+        let mime_type = attachment
+            .mime_type
+            .clone()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| guess_mime_type(&attachment.name).to_string());
+        saved.push(SavedAttachment {
+            path: path.to_string_lossy().to_string(),
+            name: attachment.name.clone(),
+            mime_type,
+            size: bytes.len(),
+            data_base64: payload.trim().to_string(),
+        });
+    }
+    Ok(saved)
+}
+
 #[tauri::command]
 pub async fn agent_prompt(
     state: tauri::State<'_, AppState>,
     session_id: String,
     text: String,
+    attachments: Option<Vec<AgentAttachmentInput>>,
 ) -> Result<Value, String> {
     let session = {
         let sessions = state.agent.sessions.lock().await;
@@ -683,7 +783,33 @@ pub async fn agent_prompt(
             .cloned()
             .ok_or_else(|| "Agent session not found (it may have stopped)".to_string())?
     };
-    session.prompt(text).await
+    let saved = save_agent_attachments(
+        &state.agent.data_dir,
+        attachments.as_deref().unwrap_or_default(),
+    )?;
+    let mut prompt_text = text;
+    if !saved.is_empty() {
+        prompt_text.push_str("\n\nAttached files (saved locally, readable from these paths):\n");
+        for item in &saved {
+            prompt_text.push_str(&format!(
+                "- {} ({}, {} bytes): {}\n",
+                item.name, item.mime_type, item.size, item.path
+            ));
+        }
+    }
+    let mut blocks = vec![json!({ "type": "text", "text": prompt_text })];
+    if session.supports_image() {
+        for item in &saved {
+            if item.mime_type.starts_with("image/") {
+                blocks.push(json!({
+                    "type": "image",
+                    "data": item.data_base64,
+                    "mimeType": item.mime_type
+                }));
+            }
+        }
+    }
+    session.prompt_blocks(blocks).await
 }
 
 #[tauri::command]

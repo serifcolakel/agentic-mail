@@ -26,6 +26,7 @@ chrono = { version = "0.4", features = ["serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 async-trait = "0.1"
+base64 = "0.22"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "sqlite", "macros"] }
 tokio-tungstenite = "0.30"
 futures-util = "0.3"

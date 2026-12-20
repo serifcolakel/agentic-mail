@@ -113,8 +113,10 @@ export function ReadingPane() {
           Select a conversation to read. Press{" "}
           <kbd className="px-1.5 py-0.5 rounded bg-[var(--sand)] text-[var(--espresso)]">Cmd+K</kbd>{" "}
           for Command Palette or{" "}
-          <kbd className="px-1.5 py-0.5 rounded bg-[var(--sand)] text-[var(--espresso)]">c</kbd> to
-          compose.
+          <kbd className="px-1.5 py-0.5 rounded bg-[var(--sand)] text-[var(--espresso)]">
+            Cmd/Ctrl+N
+          </kbd>{" "}
+          to compose.
         </p>
       </main>
     );

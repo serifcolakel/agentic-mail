@@ -295,6 +295,12 @@ export interface AgentSessionStart {
   mcp_enabled: boolean;
 }
 
+export interface AgentAttachmentInput {
+  name: string;
+  mimeType: string;
+  dataBase64: string;
+}
+
 export interface AgentPermissionOption {
   optionId: string;
   name: string;
@@ -342,4 +348,18 @@ export interface AgentActivityItem {
   accountId: string;
   summary: string;
   ts: number;
+}
+
+export interface AgentTokenUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  thoughtTokens?: number;
+  cachedReadTokens?: number;
+  totalTokens?: number;
+}
+
+export interface AgentContextUsage {
+  used: number;
+  size: number;
+  cost?: { amount?: number; currency?: string } | null;
 }

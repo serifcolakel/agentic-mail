@@ -1,5 +1,6 @@
 import { Command, Moon, PenSquare, Plug, RefreshCw, Search, Settings, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useAgentStore } from "../store/agentStore";
 import { useMailStore } from "../store/useMailStore";
 
 export function CommandPalette() {
@@ -21,9 +22,20 @@ export function CommandPalette() {
       const inInput =
         target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandPaletteOpen(!commandPaletteOpen);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        openCompose();
+        return;
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        useAgentStore.getState().openChat();
         return;
       }
       if (e.key === "Escape" && commandPaletteOpen) {
@@ -32,10 +44,7 @@ export function CommandPalette() {
       }
       if (inInput) return;
 
-      if (e.key === "c") {
-        e.preventDefault();
-        openCompose();
-      } else if (e.key === "/") {
+      if (e.key === "/") {
         e.preventDefault();
         document.getElementById("velox-search-input")?.focus();
       } else if (e.key === "?") {
@@ -66,6 +75,11 @@ export function CommandPalette() {
       label: "Compose New Email",
       icon: <PenSquare className="w-4 h-4" />,
       run: () => openCompose(),
+    },
+    {
+      label: "Open Mail Agent",
+      icon: <Command className="w-4 h-4" />,
+      run: () => useAgentStore.getState().openChat(),
     },
     {
       label: "Sync Active Account",

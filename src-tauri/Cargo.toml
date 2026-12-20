@@ -28,5 +28,6 @@ mail-sync = { path = "../crates/mail-sync" }
 mail-agent-api = { path = "../crates/mail-agent-api" }
 mail-agent-acp = { path = "../crates/mail-agent-acp" }
 async-trait.workspace = true
+base64.workspace = true
 uuid.workspace = true
 chrono.workspace = true

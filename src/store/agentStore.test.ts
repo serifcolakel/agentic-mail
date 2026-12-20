@@ -1,0 +1,168 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../providers/TauriMailClient", () => ({
+  tauriMailClient: {
+    agentStopSession: vi.fn(async () => {}),
+    agentPrompt: vi.fn(async () => ({})),
+    agentCancel: vi.fn(async () => {}),
+    agentRespondPermission: vi.fn(async () => {}),
+    agentSetMode: vi.fn(async () => ({})),
+    agentSetConfigOption: vi.fn(async () => ({})),
+    listAgents: vi.fn(async () => []),
+    checkAgent: vi.fn(),
+    installAgent: vi.fn(),
+    startAgentSession: vi.fn(),
+    updateAgentConfig: vi.fn(),
+    getAgentConfig: vi.fn(),
+    listAgentAudit: vi.fn(),
+  },
+}));
+
+import { useAgentStore } from "./agentStore";
+
+describe("agentStore stream events", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useAgentStore.setState({
+      selectedAgentId: "opencode",
+      session: {
+        session_id: "s1",
+        resumed: false,
+        modes: null,
+        config_options: null,
+        agent_capabilities: null,
+        session_meta: null,
+        mcp_enabled: true,
+      },
+      messages: [],
+      running: true,
+      permissions: [],
+      chatError: null,
+      tokenUsage: null,
+      contextUsage: null,
+      history: [],
+      newChatMode: false,
+    } as never);
+  });
+
+  it("keeps multiple tool calls interleaved with thoughts after final result", () => {
+    const handle = useAgentStore.getState().handleEvent;
+    for (const id of ["call-a", "call-b"]) {
+      handle({
+        type: "update",
+        session_id: "s1",
+        update: {
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text: `thinking ${id}` },
+        },
+      });
+      handle({
+        type: "update",
+        session_id: "s1",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: id,
+          kind: "other",
+          title: "execute",
+          status: "pending",
+          rawInput: {},
+        },
+      });
+      handle({
+        type: "update",
+        session_id: "s1",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: id,
+          status: "completed",
+          rawInput: { code: `code ${id}` },
+          content: [{ type: "content", content: { type: "text", text: `out ${id}` } }],
+        },
+      });
+    }
+    handle({
+      type: "update",
+      session_id: "s1",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "Final answer" },
+      },
+    });
+    handle({ type: "prompt_done", session_id: "s1", stop_reason: "end_turn" });
+
+    const msgs = useAgentStore.getState().messages;
+    const tools = msgs.filter((m) => m.role === "tool");
+    expect(tools).toHaveLength(2);
+    expect(tools.map((t) => t.toolCallId)).toEqual(["call-a", "call-b"]);
+    expect(tools.every((t) => t.toolStatus === "completed")).toBe(true);
+    const roles = msgs.map((m) => m.role);
+    expect(roles).toEqual(["thought", "tool", "thought", "tool", "assistant"]);
+  });
+
+  it("records manual permission decisions in the transcript", async () => {
+    useAgentStore.setState({
+      permissions: [
+        {
+          requestId: "req-1",
+          sessionId: "s1",
+          title: "Create draft: Invoice",
+          toolKind: "other",
+          options: [{ optionId: "allow", name: "Approve once", kind: "allow_once" }],
+        },
+      ],
+    } as never);
+    await useAgentStore.getState().respondPermission("req-1", "allow");
+    const state = useAgentStore.getState();
+    expect(state.permissions).toHaveLength(0);
+    const last = state.messages[state.messages.length - 1];
+    expect(last.role).toBe("system");
+    expect(last.approval).toBe("approved");
+    expect(last.text).toContain("Create draft: Invoice");
+  });
+
+  it("keeps tool calls after prompt_done with input/output captured", () => {
+    const handle = useAgentStore.getState().handleEvent;
+    handle({
+      type: "update",
+      session_id: "s1",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "call-1",
+        kind: "other",
+        title: "execute",
+        status: "pending",
+        rawInput: {},
+      },
+    });
+    handle({
+      type: "update",
+      session_id: "s1",
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "call-1",
+        kind: "other",
+        status: "in_progress",
+        title: "execute",
+        rawInput: { code: "return 1;" },
+      },
+    });
+    handle({
+      type: "update",
+      session_id: "s1",
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "call-1",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: "done" } }],
+      },
+    });
+    handle({ type: "prompt_done", session_id: "s1", stop_reason: "end_turn" });
+
+    const msgs = useAgentStore.getState().messages;
+    const tool = msgs.find((m) => m.role === "tool");
+    expect(tool).toBeTruthy();
+    expect(tool?.toolStatus).toBe("completed");
+    expect(tool?.toolInput).toContain("return 1;");
+    expect(tool?.toolOutput).toBe("done");
+  });
+});

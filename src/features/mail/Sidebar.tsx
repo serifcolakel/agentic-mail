@@ -127,7 +127,7 @@ export function Sidebar() {
 
   return (
     <aside
-      className={`glass-panel h-full rounded-2xl flex flex-col gap-2.5 overflow-y-auto select-none ${
+      className={`no-scrollbar glass-panel h-full rounded-2xl flex flex-col gap-2.5 overflow-y-auto select-none ${
         sidebarCollapsed ? "px-2 pt-1.5 pb-2 items-center" : "p-3"
       }`}
     >

@@ -15,6 +15,8 @@ export interface ComboboxOption {
   label: string;
   description?: string;
   disabled?: boolean;
+  icon?: ReactNode;
+  iconClass?: string;
 }
 
 interface ComboboxProps {
@@ -164,7 +166,7 @@ export function Combobox({
           <div
             ref={popRef}
             style={style}
-            className="z-[100] flex flex-col overflow-hidden rounded-xl border border-[var(--border-ring)] bg-[var(--bg-surface)] shadow-2xl"
+            className="popover-surface z-[100] flex flex-col overflow-hidden rounded-xl"
           >
             {searchable && (
               <div className="flex items-center gap-1.5 px-2.5 py-2 border-b border-[var(--border-ring)] shrink-0">
@@ -194,6 +196,9 @@ export function Combobox({
                       idx === activeIndex ? "bg-[var(--bg-hover)]" : ""
                     }`}
                   >
+                    {option.icon && (
+                      <span className={`combo-ico ${option.iconClass ?? ""}`}>{option.icon}</span>
+                    )}
                     <div className="min-w-0 flex-1">
                       <div className="text-[11.5px] text-[var(--text-primary)] truncate">
                         {option.label}

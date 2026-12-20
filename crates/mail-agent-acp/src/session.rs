@@ -115,6 +115,7 @@ pub struct AgentSession {
     events: EventHandler,
     exited: Arc<AtomicBool>,
     stderr_tail: Arc<Mutex<String>>,
+    prompt_capabilities: std::sync::Mutex<Value>,
 }
 
 impl AgentSession {
@@ -412,6 +413,7 @@ impl AgentSession {
             events: events.clone(),
             exited,
             stderr_tail,
+            prompt_capabilities: std::sync::Mutex::new(Value::Null),
         });
 
         let init = timeout(
@@ -439,6 +441,13 @@ impl AgentSession {
         .map_err(|e| e.to_string())?;
 
         let agent_capabilities = init.get("agentCapabilities").cloned();
+        if let Ok(mut caps) = session.prompt_capabilities.lock() {
+            *caps = agent_capabilities
+                .as_ref()
+                .and_then(|c| c.get("promptCapabilities"))
+                .cloned()
+                .unwrap_or(Value::Null);
+        }
         let supports_http_mcp = agent_capabilities
             .as_ref()
             .and_then(|c| c.get("mcpCapabilities"))
@@ -576,7 +585,19 @@ impl AgentSession {
         let _ = self.stdin_tx.send(line);
     }
 
+    pub fn supports_image(&self) -> bool {
+        self.prompt_capabilities
+            .lock()
+            .map(|caps| caps.get("image").and_then(|v| v.as_bool()).unwrap_or(false))
+            .unwrap_or(false)
+    }
+
     pub async fn prompt(&self, text: String) -> Result<Value, String> {
+        self.prompt_blocks(vec![json!({ "type": "text", "text": text })])
+            .await
+    }
+
+    pub async fn prompt_blocks(&self, blocks: Vec<Value>) -> Result<Value, String> {
         let sid = self
             .session_id()
             .await
@@ -586,7 +607,7 @@ impl AgentSession {
                 "session/prompt",
                 json!({
                     "sessionId": sid,
-                    "prompt": [{ "type": "text", "text": text }]
+                    "prompt": blocks
                 }),
             )
             .await
