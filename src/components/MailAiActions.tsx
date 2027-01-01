@@ -76,7 +76,7 @@ export function AiActionsMenu({
     setOpen(false);
     setBusy(actionId);
     const result = await runMailAiAction(messageId, actionId, detail ?? undefined, {
-      continueExisting: existing ? continueExisting : false,
+      continueExisting,
     });
     if (!result.ok) toast.error(result.error ?? "AI action failed");
     setBusy(null);
@@ -87,7 +87,7 @@ export function AiActionsMenu({
     setOpen(false);
     setBusy("ask");
     const result = await askAboutMail(messageId, detail ?? undefined, {
-      continueExisting: existing ? continueExisting : false,
+      continueExisting,
     });
     if (!result.ok) toast.error(result.error ?? "Could not open agent chat");
     setBusy(null);
@@ -120,15 +120,10 @@ export function AiActionsMenu({
           <div className="px-2 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Mail Agent actions
           </div>
-          <label
-            className={`mx-1 mb-1 flex items-start gap-2 rounded-lg border border-[var(--border-ring)] px-2 py-1.5 ${
-              existing ? "cursor-pointer hover:bg-[var(--bg-hover)]" : "opacity-60"
-            }`}
-          >
+          <label className="mx-1 mb-1 flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--border-ring)] px-2 py-1.5 hover:bg-[var(--bg-hover)]">
             <input
               type="checkbox"
-              checked={existing ? continueExisting : false}
-              disabled={!existing}
+              checked={continueExisting}
               onChange={(e) => setContinueExisting(e.target.checked)}
               className="mt-0.5 accent-[var(--accent)]"
             />
@@ -139,7 +134,7 @@ export function AiActionsMenu({
               <span className="block text-[9.5px] text-[var(--text-muted)]">
                 {existing
                   ? "Resume this email's previous session"
-                  : "No previous chat for this email — a new session starts"}
+                  : "No previous chat yet — a new session starts"}
               </span>
             </span>
           </label>
