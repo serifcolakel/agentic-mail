@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod commands;
+pub mod integrations;
 pub mod state;
 
 use mail_core::MailStore;
@@ -95,11 +96,12 @@ pub fn run() {
             app.manage(state);
             agent::spawn_auto_reply_worker(
                 auto_app,
-                auto_store,
-                auto_bus,
+                auto_store.clone(),
+                auto_bus.clone(),
                 auto_registry,
                 acp_harness,
             );
+            integrations::spawn_integration_worker(auto_store, auto_bus);
 
             // Keep running in the background: closing the window hides it to
             // the tray so watchers/scheduler keep syncing and notifying.
@@ -215,6 +217,10 @@ pub fn run() {
             agent::agent_set_config_option,
             agent::agent_session_stop,
             agent::list_agent_audit,
+            integrations::list_integrations,
+            integrations::save_integration,
+            integrations::test_integration,
+            integrations::run_integration_action,
         ])
         .build(tauri::generate_context!())
         .expect("error while building VeloxMail");

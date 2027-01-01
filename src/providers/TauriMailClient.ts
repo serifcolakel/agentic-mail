@@ -12,6 +12,9 @@ import type {
   CreateAccountInput,
   CreateRuleInput,
   Folder,
+  IntegrationActionResult,
+  IntegrationRecord,
+  IntegrationTestResult,
   MailRule,
   MessageDetail,
   MessageSummary,
@@ -96,6 +99,14 @@ export const tauriMailClient: MailClient = {
   simulateIncoming: (params) => invoke<MessageDetail>("simulate_incoming", params),
   getAgentConfig: () => invoke<SystemPromptConfig>("get_agent_config"),
   updateAgentConfig: (config) => invoke<SystemPromptConfig>("update_agent_config", { config }),
+
+  listIntegrations: () => invoke<IntegrationRecord[]>("list_integrations"),
+  saveIntegration: (id, connected, config) =>
+    invoke<IntegrationRecord>("save_integration", { id, connected, config }),
+  testIntegration: (id, config) =>
+    invoke<IntegrationTestResult>("test_integration", { id, config }),
+  runIntegrationAction: (id, action, payload) =>
+    invoke<IntegrationActionResult>("run_integration_action", { id, action, payload }),
 
   listAgents: () => invoke<AgentInfo[]>("list_agents"),
   checkAgent: (agentId) => invoke<AgentInfo>("check_agent", { agentId }),

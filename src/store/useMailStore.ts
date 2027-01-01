@@ -7,7 +7,9 @@ import type {
   AgentActivityItem,
   CreateScheduledInput,
   Folder,
+  IntegrationActionResult,
   IntegrationItem,
+  IntegrationTestResult,
   MailEvent,
   MailRule,
   MessageDetail,
@@ -125,7 +127,18 @@ interface MailStore {
   updateScheduled: (input: UpdateScheduledInput) => Promise<void>;
   deleteScheduled: (id: string) => Promise<void>;
   setCommandPaletteOpen: (open: boolean) => void;
-  toggleIntegration: (id: string) => void;
+  loadIntegrations: () => Promise<void>;
+  saveIntegration: (
+    id: string,
+    connected: boolean,
+    config: Record<string, string>,
+  ) => Promise<void>;
+  testIntegration: (id: string, config: Record<string, string>) => Promise<IntegrationTestResult>;
+  runIntegrationAction: (
+    id: string,
+    action: string,
+    payload: Record<string, unknown>,
+  ) => Promise<IntegrationActionResult>;
   refreshRules: () => Promise<void>;
 }
 
@@ -133,60 +146,77 @@ const DEFAULT_INTEGRATIONS: IntegrationItem[] = [
   {
     id: "gcal",
     name: "Google Calendar",
-    description: "Sync invites, RSVP inline, and check availability.",
-    connected: true,
+    description: "Verify your Google Calendar account and credentials.",
+    connected: false,
     scopes: ["calendar.events.readonly", "calendar.events"],
+    config: {},
   },
   {
     id: "gdrive",
     name: "Google Drive",
-    description: "Attach large files and preview Drive links.",
+    description: "Verify your Google Drive account and credentials.",
     connected: false,
     scopes: ["drive.readonly", "drive.file"],
+    config: {},
   },
   {
     id: "slack",
     name: "Slack",
-    description: "Forward threads to channels and get urgent alerts.",
+    description: "Forward new mail alerts to a Slack channel via Incoming Webhook.",
     connected: false,
     scopes: ["chat:write", "channels:read"],
+    config: {},
   },
   {
     id: "notion",
     name: "Notion",
-    description: "Clip emails directly into Notion databases.",
+    description: "Save emails directly into a Notion database as pages.",
     connected: false,
     scopes: ["insert_content", "read_content"],
+    config: {},
   },
   {
     id: "linear",
     name: "Linear",
-    description: "Turn bug reports & emails into Linear issues.",
-    connected: true,
+    description: "Turn emails into Linear issues in a chosen team.",
+    connected: false,
     scopes: ["issues:create", "read"],
+    config: {},
   },
   {
     id: "github",
     name: "GitHub",
-    description: "Link PR notifications and review statuses.",
-    connected: true,
-    scopes: ["notifications", "repo:status"],
+    description: "Create GitHub issues from emails in a repository.",
+    connected: false,
+    scopes: ["issues:write", "repo:status"],
+    config: {},
   },
   {
     id: "zoom",
     name: "Zoom",
-    description: "Insert instant meeting links inside Compose.",
+    description: "Create instant Zoom meetings and insert the link into Compose.",
     connected: false,
     scopes: ["meeting:write"],
+    config: {},
   },
   {
     id: "webhook",
     name: "Custom Webhook",
-    description: "POST incoming mail events to your own endpoint.",
+    description: "POST mail events to your own endpoint with optional secret header.",
     connected: false,
     scopes: ["events:mail.received", "events:rule.matched"],
+    config: {},
   },
 ];
+
+function normalizeIntegrationConfig(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>)
+      .filter(([, value]) => typeof value === "string")
+      .map(([key, value]) => [key, value as string]),
+  );
+}
 
 function applyThemeClass(theme: "light" | "dark") {
   if (typeof document !== "undefined") {
@@ -333,6 +363,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       const accounts = await tauriMailClient.listAccounts();
       const activeAccountId = accounts[0]?.id ?? null;
       set({ accounts, activeAccountId });
+      void get().loadIntegrations();
       if (activeAccountId) {
         await get().loadAccountData();
       }
@@ -937,12 +968,45 @@ export const useMailStore = create<MailStore>((set, get) => ({
 
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
-  toggleIntegration: (id) =>
+  loadIntegrations: async () => {
+    try {
+      const records = await tauriMailClient.listIntegrations();
+      const byId = new Map(records.map((r) => [r.id, r]));
+      set((s) => ({
+        integrations: s.integrations.map((it) => {
+          const record = byId.get(it.id);
+          if (!record) return it;
+          return {
+            ...it,
+            connected: record.connected,
+            config: normalizeIntegrationConfig(record.config),
+          };
+        }),
+      }));
+    } catch {
+      // ignore outside Tauri / transient DB errors
+    }
+  },
+
+  saveIntegration: async (id, connected, config) => {
+    const record = await tauriMailClient.saveIntegration(id, connected, config);
     set((s) => ({
       integrations: s.integrations.map((it) =>
-        it.id === id ? { ...it, connected: !it.connected } : it,
+        it.id === id
+          ? {
+              ...it,
+              connected: record.connected,
+              config: normalizeIntegrationConfig(record.config),
+            }
+          : it,
       ),
-    })),
+    }));
+  },
+
+  testIntegration: (id, config) => tauriMailClient.testIntegration(id, config),
+
+  runIntegrationAction: (id, action, payload) =>
+    tauriMailClient.runIntegrationAction(id, action, payload),
 
   refreshRules: async () => {
     const { activeAccountId } = get();

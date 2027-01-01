@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -379,5 +380,13 @@ pub struct AgentMemoryEntry {
     pub account_id: Option<String>,
     pub contact_email: Option<String>,
     pub content: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IntegrationRecord {
+    pub id: String,
+    pub connected: bool,
+    pub config: Value,
     pub updated_at: i64,
 }

@@ -11,6 +11,9 @@ import type {
   CreateRuleInput,
   CreateScheduledInput,
   Folder,
+  IntegrationActionResult,
+  IntegrationRecord,
+  IntegrationTestResult,
   MailRule,
   MessageDetail,
   MessageSummary,
@@ -87,6 +90,19 @@ export interface MailClient {
 
   getAgentConfig(): Promise<SystemPromptConfig>;
   updateAgentConfig(config: SystemPromptConfig): Promise<SystemPromptConfig>;
+
+  listIntegrations(): Promise<IntegrationRecord[]>;
+  saveIntegration(
+    id: string,
+    connected: boolean,
+    config: Record<string, string>,
+  ): Promise<IntegrationRecord>;
+  testIntegration(id: string, config: Record<string, string>): Promise<IntegrationTestResult>;
+  runIntegrationAction(
+    id: string,
+    action: string,
+    payload: Record<string, unknown>,
+  ): Promise<IntegrationActionResult>;
 
   listAgents(): Promise<AgentInfo[]>;
   checkAgent(agentId: string): Promise<AgentInfo>;

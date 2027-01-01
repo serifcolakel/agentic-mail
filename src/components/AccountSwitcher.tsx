@@ -5,13 +5,8 @@ import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { tauriMailClient } from "../providers/TauriMailClient";
 import { useMailStore } from "../store/useMailStore";
+import { BrandIcon, providerForAccount } from "./BrandIcon";
 import { Tooltip } from "./Tooltip";
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return (name.slice(0, 2) || "?").toUpperCase();
-}
 
 export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
   const { accounts, activeAccountId, setActiveAccount, loadAccountData } = useMailStore(
@@ -129,8 +124,8 @@ export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
                   isActive ? "bg-[var(--bg-selected)]" : "hover:bg-[var(--bg-hover)]"
                 }`}
               >
-                <span className="w-6 h-6 rounded-full bg-[var(--latte)] text-[var(--espresso)] text-[9.5px] font-semibold flex items-center justify-center shrink-0">
-                  {initials(a.name)}
+                <span className="w-6 h-6 rounded-full bg-white border border-black/5 flex items-center justify-center shrink-0">
+                  <BrandIcon id={providerForAccount(a)} size={15} />
                 </span>
                 <span className="flex-1 min-w-0">
                   <span className="block text-[11px] font-medium text-[var(--espresso)] truncate">
@@ -192,9 +187,9 @@ export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
             aria-haspopup="listbox"
             aria-expanded={open}
             aria-label="Switch account"
-            className="w-10 h-10 rounded-full bg-[var(--latte)] text-[var(--espresso)] text-[10px] font-semibold flex items-center justify-center border border-[var(--border-ring)] hover:bg-[var(--bg-hover)] transition-colors"
+            className="w-10 h-10 rounded-full bg-white flex items-center justify-center border border-[var(--border-ring)] hover:bg-[var(--bg-hover)] transition-colors"
           >
-            {initials(active.name)}
+            <BrandIcon id={providerForAccount(active)} size={21} />
           </button>
         </Tooltip>
         {open && popPos && createPortal(menu, document.body)}
@@ -211,8 +206,8 @@ export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
         aria-expanded={open}
         className="w-full flex items-center gap-2 rounded-xl px-2 py-1.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] hover:bg-[var(--bg-hover)] transition-colors text-left"
       >
-        <span className="w-7 h-7 rounded-full bg-[var(--latte)] text-[var(--espresso)] text-[10px] font-semibold flex items-center justify-center shrink-0">
-          {initials(active.name)}
+        <span className="w-7 h-7 rounded-full bg-white border border-black/5 flex items-center justify-center shrink-0">
+          <BrandIcon id={providerForAccount(active)} size={17} />
         </span>
         <span className="flex-1 min-w-0">
           <span className="block text-[11.5px] font-semibold text-[var(--espresso)] truncate">

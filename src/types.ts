@@ -235,12 +235,30 @@ export interface StorageStats {
   folder_count: number;
 }
 
+export interface IntegrationRecord {
+  id: string;
+  connected: boolean;
+  config: Record<string, string>;
+  updated_at: number;
+}
+
+export interface IntegrationTestResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface IntegrationActionResult {
+  message: string;
+  url: string | null;
+}
+
 export interface IntegrationItem {
   id: string;
   name: string;
   description: string;
   connected: boolean;
   scopes: string[];
+  config: Record<string, string>;
 }
 
 export interface AgentInfo {
