@@ -14,6 +14,7 @@ export interface ComboboxOption {
   value: string;
   label: string;
   description?: string;
+  badge?: string;
   disabled?: boolean;
   icon?: ReactNode;
   iconClass?: string;
@@ -74,19 +75,13 @@ export function Combobox({
       if (e.key === "Escape") setOpen(false);
     };
     const onResize = () => setOpen(false);
-    const onScroll = (e: Event) => {
-      if (popRef.current?.contains(e.target as Node)) return;
-      setOpen(false);
-    };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
-    window.addEventListener("scroll", onScroll, true);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
-      window.removeEventListener("scroll", onScroll, true);
     };
   }, [open]);
 
@@ -166,7 +161,7 @@ export function Combobox({
           <div
             ref={popRef}
             style={style}
-            className="popover-surface z-[100] flex flex-col overflow-hidden rounded-xl"
+            className="popover-surface z-[9000] flex flex-col overflow-hidden rounded-xl"
           >
             {searchable && (
               <div className="flex items-center gap-1.5 px-2.5 py-2 border-b border-[var(--border-ring)] shrink-0">
@@ -209,6 +204,11 @@ export function Combobox({
                         </div>
                       )}
                     </div>
+                    {option.badge && (
+                      <span className="ml-auto shrink-0 text-[10px] leading-5 text-[var(--accent)]">
+                        {option.badge}
+                      </span>
+                    )}
                     {option.value === value && (
                       <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 mt-0.5" />
                     )}

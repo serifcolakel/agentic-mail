@@ -6,6 +6,7 @@ import {
   Loader2,
   MessageSquare,
   RefreshCw,
+  Star,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -21,17 +22,28 @@ function statusLabel(agent: AgentInfo) {
 }
 
 function AgentCard({ agent }: { agent: AgentInfo }) {
-  const { installing, selectedAgentId, selectAgent, checkAgent, installAgent, openChat } =
-    useAgentStore(
-      useShallow((s) => ({
-        installing: s.installing,
-        selectedAgentId: s.selectedAgentId,
-        selectAgent: s.selectAgent,
-        checkAgent: s.checkAgent,
-        installAgent: s.installAgent,
-        openChat: s.openChat,
-      })),
-    );
+  const {
+    installing,
+    selectedAgentId,
+    favoriteAgentId,
+    selectAgent,
+    toggleFavoriteAgent,
+    checkAgent,
+    installAgent,
+    openChat,
+  } = useAgentStore(
+    useShallow((s) => ({
+      installing: s.installing,
+      selectedAgentId: s.selectedAgentId,
+      favoriteAgentId: s.favoriteAgentId,
+      selectAgent: s.selectAgent,
+      toggleFavoriteAgent: s.toggleFavoriteAgent,
+      checkAgent: s.checkAgent,
+      installAgent: s.installAgent,
+      openChat: s.openChat,
+    })),
+  );
+  const isFavorite = favoriteAgentId === agent.id;
   const busy = installing[agent.id] === true;
   const isSelected = selectedAgentId === agent.id;
   const canAutoInstall = agent.install_method === "npm";
@@ -74,6 +86,21 @@ function AgentCard({ agent }: { agent: AgentInfo }) {
             {agent.args.length ? ` ${agent.args.join(" ")}` : ""}
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => toggleFavoriteAgent(agent.id)}
+          aria-label={
+            isFavorite ? `Remove ${agent.name} from favorites` : `Pin ${agent.name} as favorite`
+          }
+          title={isFavorite ? "Favorite agent (auto-selected)" : "Pin as favorite agent"}
+          className="shrink-0 p-1.5 rounded-lg hover:bg-[var(--bg-hover)]"
+        >
+          <Star
+            className={`w-3.5 h-3.5 ${
+              isFavorite ? "fill-[var(--accent)] text-[var(--accent)]" : "text-[var(--text-muted)]"
+            }`}
+          />
+        </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">

@@ -40,6 +40,8 @@ describe("agentStore stream events", () => {
       permissions: [],
       chatError: null,
       pendingContext: null,
+      favoriteAgentId: null,
+      favoriteConfigValues: {},
       tokenUsage: null,
       contextUsage: null,
       history: [],
@@ -150,6 +152,48 @@ describe("agentStore stream events", () => {
     expect(useAgentStore.getState().chatOpen).toBe(true);
     expect(useAgentStore.getState().pendingContext).toBe("EMAIL CONTEXT");
     expect(useAgentStore.getState().chatError).toContain("ACP agent");
+  });
+
+  it("persists favorite agent and favorite config values", () => {
+    useAgentStore.getState().toggleFavoriteAgent("deepseek");
+    expect(useAgentStore.getState().favoriteAgentId).toBe("deepseek");
+    expect(localStorage.getItem("velox_favorite_agent")).toBe("deepseek");
+    useAgentStore.getState().toggleFavoriteConfigValue("opencode", "model", "deepseek-chat");
+    expect(useAgentStore.getState().favoriteConfigValues["opencode:model"]).toBe("deepseek-chat");
+    expect(localStorage.getItem("velox_favorite_config_values")).toContain("deepseek-chat");
+    useAgentStore.getState().toggleFavoriteAgent("deepseek");
+    expect(useAgentStore.getState().favoriteAgentId).toBeNull();
+  });
+
+  it("auto-applies favorite model once per session", async () => {
+    vi.mocked(tauriMailClient.agentSetConfigOption).mockClear();
+    useAgentStore.setState({
+      selectedAgentId: "opencode",
+      favoriteConfigValues: { "opencode:model": "deepseek" },
+      session: {
+        session_id: "s-fav",
+        resumed: false,
+        modes: null,
+        config_options: [
+          {
+            id: "model",
+            name: "Model",
+            currentValue: "default",
+            options: [
+              { value: "default", name: "Default" },
+              { value: "deepseek", name: "DeepSeek" },
+            ],
+          },
+        ],
+        agent_capabilities: null,
+        session_meta: null,
+        mcp_enabled: true,
+      },
+    } as never);
+
+    await useAgentStore.getState().applyFavoriteConfigs();
+    expect(tauriMailClient.agentSetConfigOption).toHaveBeenCalledWith("s-fav", "model", "deepseek");
+    expect(useAgentStore.getState().session?.config_options?.[0]?.currentValue).toBe("deepseek");
   });
 
   it("records manual permission decisions in the transcript", async () => {

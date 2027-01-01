@@ -34,6 +34,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Star,
   Terminal,
   Trash2,
   User,
@@ -341,8 +342,12 @@ export function AgentChatPanel() {
     history,
     tokenUsage,
     contextUsage,
+    favoriteAgentId,
+    favoriteConfigValues,
     closeChat,
     clearPendingContext,
+    toggleFavoriteAgent,
+    toggleFavoriteConfigValue,
     selectAgent,
     startSession,
     sendPrompt,
@@ -370,8 +375,12 @@ export function AgentChatPanel() {
       history: s.history,
       tokenUsage: s.tokenUsage,
       contextUsage: s.contextUsage,
+      favoriteAgentId: s.favoriteAgentId,
+      favoriteConfigValues: s.favoriteConfigValues,
       closeChat: s.closeChat,
       clearPendingContext: s.clearPendingContext,
+      toggleFavoriteAgent: s.toggleFavoriteAgent,
+      toggleFavoriteConfigValue: s.toggleFavoriteConfigValue,
       selectAgent: s.selectAgent,
       startSession: s.startSession,
       sendPrompt: s.sendPrompt,
@@ -566,7 +575,13 @@ export function AgentChatPanel() {
   }, [running]);
 
   useEffect(() => {
-    if (!chatOpen || !ready || session || starting || newChatMode || pendingContext) return;
+    if (session) autoStartRef.current = null;
+  }, [session]);
+
+  useEffect(() => {
+    if (!chatOpen || !ready || session || starting || newChatMode || pendingContext || chatError) {
+      return;
+    }
     if (!selectedAgentId) return;
     const key = `${selectedAgentId}:${chatOpen}`;
     if (autoStartRef.current === key) return;
@@ -580,6 +595,7 @@ export function AgentChatPanel() {
     newChatMode,
     selectedAgentId,
     pendingContext,
+    chatError,
     startSession,
   ]);
 
@@ -807,8 +823,8 @@ export function AgentChatPanel() {
   const handleNewChat = async () => {
     setHistoryOpen(false);
     setPolicyOpen(false);
-    setNewChatMode(true);
     await resetChat();
+    setNewChatMode(false);
     inputRef.current?.focus();
   };
 
@@ -1004,6 +1020,7 @@ export function AgentChatPanel() {
           {
             value: selectedAgentId,
             label: selectedAgentId,
+            badge: favoriteAgentId === selectedAgentId ? "★" : undefined,
             icon: <Bot className="w-3 h-3" />,
             iconClass: "combo-ico combo-ico-agent",
           },
@@ -1012,6 +1029,7 @@ export function AgentChatPanel() {
     ...agents.map((a) => ({
       value: a.id,
       label: `${a.name}${a.status === "ready" ? "" : " (not installed)"}`,
+      badge: favoriteAgentId === a.id ? "★" : undefined,
       icon: <Bot className="w-3 h-3" />,
       iconClass: "combo-ico combo-ico-agent",
     })),
@@ -1687,6 +1705,35 @@ export function AgentChatPanel() {
                 className="max-w-[145px]"
                 options={agentOptions}
               />
+              {selectedAgentId && (
+                <Tooltip
+                  label={
+                    favoriteAgentId === selectedAgentId
+                      ? "Remove favorite agent"
+                      : "Pin as favorite agent"
+                  }
+                  side="bottom"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleFavoriteAgent(selectedAgentId)}
+                    aria-label={
+                      favoriteAgentId === selectedAgentId
+                        ? "Remove favorite agent"
+                        : "Pin as favorite agent"
+                    }
+                    className="flex items-center justify-center w-7 h-7 rounded-xl border border-[var(--border-ring)] bg-[var(--bg-surface-strong)] hover:bg-[var(--bg-hover)] shrink-0"
+                  >
+                    <Star
+                      className={`w-3.5 h-3.5 ${
+                        favoriteAgentId === selectedAgentId
+                          ? "fill-[var(--accent)] text-[var(--accent)]"
+                          : "text-[var(--text-secondary)]"
+                      }`}
+                    />
+                  </button>
+                </Tooltip>
+              )}
               {selectableConfigs.map((opt) => {
                 const values = opt.options ?? [];
                 const key = `${opt.category ?? ""} ${opt.name ?? ""} ${opt.id}`.toLowerCase();
@@ -1700,10 +1747,15 @@ export function AgentChatPanel() {
                 ) : (
                   <SlidersHorizontal className="w-3 h-3" />
                 );
+                const favoriteValue =
+                  selectedAgentId != null
+                    ? favoriteConfigValues[`${selectedAgentId}:${opt.id}`]
+                    : undefined;
                 const options: ComboboxOption[] = values.map((o) => ({
                   value: o.value,
                   label: o.name ?? o.value,
                   ...(o.description ? { description: o.description } : {}),
+                  badge: favoriteValue === o.value ? "★" : undefined,
                   icon: optionIcon,
                   iconClass: `combo-ico ${
                     isModel
@@ -1717,6 +1769,7 @@ export function AgentChatPanel() {
                   options.unshift({
                     value: opt.currentValue,
                     label: opt.currentValue,
+                    badge: favoriteValue === opt.currentValue ? "★" : undefined,
                     icon: optionIcon,
                     iconClass: `combo-ico ${
                       isModel
@@ -1727,19 +1780,53 @@ export function AgentChatPanel() {
                     }`,
                   });
                 }
+                const current = opt.currentValue;
+                const isCurrentFavorite = Boolean(current && favoriteValue === current);
                 return (
-                  <Combobox
-                    key={opt.id}
-                    value={opt.currentValue ?? ""}
-                    onChange={(v) => void setConfigOption(opt.id, v)}
-                    ariaLabel={opt.name ?? opt.id}
-                    icon={configIcon(opt)}
-                    searchable
-                    searchPlaceholder={`Search ${opt.name ?? opt.id}...`}
-                    className="max-w-[170px]"
-                    placeholder={opt.name ?? opt.id}
-                    options={options}
-                  />
+                  <span key={opt.id} className="inline-flex items-center gap-1 min-w-0">
+                    <Combobox
+                      value={opt.currentValue ?? ""}
+                      onChange={(v) => void setConfigOption(opt.id, v)}
+                      ariaLabel={opt.name ?? opt.id}
+                      icon={configIcon(opt)}
+                      searchable
+                      searchPlaceholder={`Search ${opt.name ?? opt.id}...`}
+                      className="max-w-[170px]"
+                      placeholder={opt.name ?? opt.id}
+                      options={options}
+                    />
+                    {selectedAgentId && current && (
+                      <Tooltip
+                        label={
+                          isCurrentFavorite
+                            ? "Remove favorite default"
+                            : `Use ${opt.name ?? "this value"} as default`
+                        }
+                        side="bottom"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleFavoriteConfigValue(selectedAgentId, opt.id, current)
+                          }
+                          aria-label={
+                            isCurrentFavorite
+                              ? `Remove favorite ${opt.name ?? opt.id}`
+                              : `Pin ${opt.name ?? opt.id} as default`
+                          }
+                          className="flex items-center justify-center w-7 h-7 rounded-xl border border-[var(--border-ring)] bg-[var(--bg-surface-strong)] hover:bg-[var(--bg-hover)] shrink-0"
+                        >
+                          <Star
+                            className={`w-3.5 h-3.5 ${
+                              isCurrentFavorite
+                                ? "fill-[var(--accent)] text-[var(--accent)]"
+                                : "text-[var(--text-secondary)]"
+                            }`}
+                          />
+                        </button>
+                      </Tooltip>
+                    )}
+                  </span>
                 );
               })}
               {modes.length > 0 && (

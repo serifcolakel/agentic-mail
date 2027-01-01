@@ -50,6 +50,32 @@ let activeAssistantId: string | null = null;
 let activeThoughtId: string | null = null;
 
 const historyKey = (agentId: string) => `velox_agent_history_${agentId}`;
+const FAVORITE_AGENT_KEY = "velox_favorite_agent";
+const FAVORITE_CONFIG_KEY = "velox_favorite_config_values";
+
+function readFavoriteAgent(): string | null {
+  try {
+    return localStorage.getItem(FAVORITE_AGENT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function readFavoriteConfigValues(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(FAVORITE_CONFIG_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, unknown>).filter(
+        ([, value]) => typeof value === "string",
+      ),
+    ) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
 
 function readHistory(agentId: string): ChatSessionRecord[] {
   try {
@@ -139,6 +165,8 @@ interface AgentStore {
   history: ChatSessionRecord[];
   tokenUsage: AgentTokenUsage | null;
   contextUsage: AgentContextUsage | null;
+  favoriteAgentId: string | null;
+  favoriteConfigValues: Record<string, string>;
 
   loadAgents: () => Promise<void>;
   checkAgent: (id: string) => Promise<void>;
@@ -149,6 +177,9 @@ interface AgentStore {
   attachMailContext: (context: string) => Promise<boolean>;
   sendMailAction: (prompt: string, context: string) => Promise<boolean>;
   clearPendingContext: () => void;
+  toggleFavoriteAgent: (id: string) => void;
+  toggleFavoriteConfigValue: (agentId: string, configId: string, value: string) => void;
+  applyFavoriteConfigs: () => Promise<void>;
   loadHistory: (agentId?: string) => void;
   restoreHistory: (record: ChatSessionRecord) => Promise<void>;
   deleteHistory: (record: ChatSessionRecord) => Promise<void>;
@@ -172,6 +203,15 @@ interface AgentStore {
 }
 
 export const useAgentStore = create<AgentStore>((set, get) => {
+  let applyingFavorites = false;
+  let favoritesAppliedSessionId: string | null = null;
+
+  const waitUntilNotStarting = async () => {
+    for (let i = 0; i < 300 && get().starting; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+
   const saveCurrent = () => {
     const s = get();
     if (!s.session || !s.selectedAgentId) return;
@@ -203,14 +243,25 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     history: [],
     tokenUsage: null,
     contextUsage: null,
+    favoriteAgentId: readFavoriteAgent(),
+    favoriteConfigValues: readFavoriteConfigValues(),
 
     loadAgents: async () => {
       set({ loadingAgents: true, agentsError: null });
       try {
         const agents = await tauriMailClient.listAgents();
         const current = get().selectedAgentId;
+        const currentAgent = current ? agents.find((a) => a.id === current) : undefined;
+        const favorite = get().favoriteAgentId;
+        const favoriteAgent = agents.find((a) => a.id === favorite && a.status === "ready");
+        const readyAgent = agents.find((a) => a.status === "ready");
         const selected =
-          current ?? agents.find((a) => a.status === "ready")?.id ?? agents[0]?.id ?? null;
+          (currentAgent?.status === "ready" ? currentAgent.id : null) ??
+          favoriteAgent?.id ??
+          readyAgent?.id ??
+          currentAgent?.id ??
+          agents[0]?.id ??
+          null;
         set({
           agents,
           selectedAgentId: selected,
@@ -270,7 +321,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     },
 
     openChat: (agentId) => {
-      const selected = agentId ?? get().selectedAgentId;
+      const selected = agentId ?? get().selectedAgentId ?? get().favoriteAgentId;
       set({ chatOpen: true, selectedAgentId: selected });
       if (get().agents.length === 0) void get().loadAgents();
       if (selected) set({ history: readHistory(selected) });
@@ -291,6 +342,11 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         });
         return false;
       }
+      if (get().starting) await waitUntilNotStarting();
+      if (!get().session) {
+        const started = await get().startSession(agentId, { fresh: true });
+        if (!started) return false;
+      }
       return true;
     },
 
@@ -309,6 +365,80 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     },
 
     clearPendingContext: () => set({ pendingContext: null }),
+
+    toggleFavoriteAgent: (id) =>
+      set((s) => {
+        const next = s.favoriteAgentId === id ? null : id;
+        try {
+          if (next) localStorage.setItem(FAVORITE_AGENT_KEY, next);
+          else localStorage.removeItem(FAVORITE_AGENT_KEY);
+        } catch {
+          // storage unavailable
+        }
+        return { favoriteAgentId: next };
+      }),
+
+    toggleFavoriteConfigValue: (agentId, configId, value) =>
+      set((s) => {
+        const key = `${agentId}:${configId}`;
+        const next = { ...s.favoriteConfigValues };
+        if (next[key] === value) delete next[key];
+        else next[key] = value;
+        try {
+          localStorage.setItem(FAVORITE_CONFIG_KEY, JSON.stringify(next));
+        } catch {
+          // storage unavailable
+        }
+        return { favoriteConfigValues: next };
+      }),
+
+    applyFavoriteConfigs: async () => {
+      if (applyingFavorites) return;
+      const s = get();
+      const session = s.session;
+      const agentId = s.selectedAgentId;
+      if (!session || !agentId) return;
+      if (favoritesAppliedSessionId === session.session_id) return;
+      const options = Array.isArray(session.config_options) ? session.config_options : [];
+      if (options.length === 0) return;
+      favoritesAppliedSessionId = session.session_id;
+      const targets = options.filter((opt) => {
+        const favorite = s.favoriteConfigValues[`${agentId}:${opt.id}`];
+        if (!favorite || opt.currentValue === favorite) return false;
+        const values = opt.options ?? [];
+        return values.length === 0 || values.some((v) => v.value === favorite);
+      });
+      if (targets.length === 0) return;
+      applyingFavorites = true;
+      try {
+        for (const opt of targets) {
+          const favorite = s.favoriteConfigValues[`${agentId}:${opt.id}`];
+          if (!favorite) continue;
+          try {
+            const resp = await tauriMailClient.agentSetConfigOption(
+              session.session_id,
+              opt.id,
+              favorite,
+            );
+            const updated = (resp as { configOptions?: AgentConfigOption[] } | null)?.configOptions;
+            set((state) => {
+              if (!state.session || state.session.session_id !== session.session_id) return {};
+              const nextOptions =
+                Array.isArray(updated) && updated.length > 0
+                  ? updated
+                  : (state.session.config_options ?? []).map((o) =>
+                      o.id === opt.id ? { ...o, currentValue: favorite } : o,
+                    );
+              return { session: { ...state.session, config_options: nextOptions } };
+            });
+          } catch {
+            // ignore favorite apply failures; user can still choose manually
+          }
+        }
+      } finally {
+        applyingFavorites = false;
+      }
+    },
 
     loadHistory: (agentId) => {
       const id = agentId ?? get().selectedAgentId;
@@ -373,6 +503,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     },
 
     startSession: async (agentId, opts = {}) => {
+      favoritesAppliedSessionId = null;
       const existing = get().session;
       if (existing) {
         await tauriMailClient.agentStopSession(existing.session_id).catch(() => {});
@@ -414,6 +545,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
             },
           ],
         });
+        await get().applyFavoriteConfigs();
         return true;
       } catch (err) {
         set({ starting: false, chatError: String(err) });
@@ -424,7 +556,8 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     sendPrompt: async (text, attachments, context) => {
       const trimmed = text.trim();
       const files = attachments ?? [];
-      if ((!trimmed && files.length === 0) || get().starting) return;
+      if (!trimmed && files.length === 0) return;
+      if (get().starting) await waitUntilNotStarting();
       const effectiveContext = context?.trim() || get().pendingContext?.trim();
       const promptText = [trimmed, effectiveContext].filter(Boolean).join("\n\n");
       const agentId = get().selectedAgentId;
@@ -695,6 +828,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
               ? { session: { ...s.session, config_options: options as AgentConfigOption[] } }
               : {},
           );
+          void get().applyFavoriteConfigs();
         }
         return;
       }
