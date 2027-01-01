@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="164" height="314" viewBox="0 0 164 314">
+  <defs>
+    <linearGradient id="sbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1B1512"/>
+      <stop offset="0.6" stop-color="#2B211B"/>
+      <stop offset="1" stop-color="#3D2D23"/>
+    </linearGradient>
+    <radialGradient id="sglow" cx="20%" cy="10%" r="70%">
+      <stop offset="0" stop-color="#C49A76" stop-opacity="0.36"/>
+      <stop offset="1" stop-color="#C49A76" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="164" height="314" fill="url(#sbg)"/>
+  <rect width="164" height="314" fill="url(#sglow)"/>
+  <circle cx="142" cy="270" r="74" fill="#E0B98F" opacity="0.06"/>
+  <circle cx="20" cy="200" r="58" fill="#C49A76" opacity="0.05"/>
+  <rect x="50" y="62" width="64" height="64" rx="16" fill="#A47C5B"/>
+  <rect x="60" y="79" width="44" height="30" rx="5" fill="none" stroke="#FFF7EE" stroke-width="2.5"/>
+  <path d="M61 83 L82 97 L103 83" fill="none" stroke="#FFF7EE" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="82" y="160" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F4EAE0">VeloxMail</text>
+  <text x="82" y="180" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="10" fill="#C9B7A6">Fast, local-first mail client</text>
+  <rect x="38" y="205" width="88" height="1" fill="#C49A76" opacity="0.25"/>
+  <text x="82" y="228" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="9" fill="#A9917C">Secure installer</text>
+  <text x="82" y="244" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="9" fill="#A9917C">Automatic updates ready</text>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="57" viewBox="0 0 150 57">
+  <defs>
+    <linearGradient id="hbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1F1915"/>
+      <stop offset="1" stop-color="#3A2B22"/>
+    </linearGradient>
+  </defs>
+  <rect width="150" height="57" fill="url(#hbg)"/>
+  <circle cx="16" cy="12" r="34" fill="#C49A76" opacity="0.16"/>
+  <rect x="10" y="16" width="25" height="25" rx="6" fill="#A47C5B"/>
+  <path d="M14 23 L22.5 29 L31 23" fill="none" stroke="#FFF7EE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="14" y="22" width="17" height="12" rx="2.5" fill="none" stroke="#FFF7EE" stroke-width="1.6"/>
+  <text x="43" y="29" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#F4EAE0">VeloxMail</text>
+  <text x="43" y="43" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="500" fill="#C9B7A6">Fast, local-first mail</text>
+</svg>

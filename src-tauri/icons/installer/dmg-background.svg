@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="420" viewBox="0 0 660 420">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1F1915"/>
+      <stop offset="0.55" stop-color="#2B211B"/>
+      <stop offset="1" stop-color="#3A2B22"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="18%" cy="18%" r="55%">
+      <stop offset="0" stop-color="#C49A76" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#C49A76" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="86%" cy="84%" r="50%">
+      <stop offset="0" stop-color="#E0B98F" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#E0B98F" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="3" stdDeviation="8" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="660" height="420" fill="url(#bg)"/>
+  <rect width="660" height="420" fill="url(#glow1)"/>
+  <rect width="660" height="420" fill="url(#glow2)"/>
+  <circle cx="180" cy="200" r="74" fill="#F4EAE0" opacity="0.045"/>
+  <circle cx="480" cy="200" r="74" fill="#F4EAE0" opacity="0.045"/>
+  <text x="330" y="62" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" fill="#F4EAE0" letter-spacing="0.5">VeloxMail</text>
+  <text x="330" y="86" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#C9B7A6">Fast, local-first mail client</text>
+  <g filter="url(#shadow)">
+    <path d="M262 200 H388" stroke="#C49A76" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 9"/>
+    <path d="M386 191 L402 200 L386 209" fill="none" stroke="#C49A76" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <rect x="36" y="360" width="588" height="1" fill="#C49A76" opacity="0.18"/>
+  <text x="330" y="388" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#BFA995">Drag VeloxMail to Applications to install</text>
+</svg>

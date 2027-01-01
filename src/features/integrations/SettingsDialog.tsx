@@ -15,6 +15,7 @@ import {
   Palette,
   PenLine,
   Plug,
+  RefreshCw,
   Send,
   Settings,
   ShieldAlert,
@@ -32,6 +33,7 @@ import { Tooltip } from "../../components/Tooltip";
 import { useModalLayer } from "../../lib/modalLayer";
 import { useAgentStore } from "../../store/agentStore";
 import { AgentsSettings } from "../agent/AgentsSettings";
+import { UpdatesSettings } from "./UpdatesSettings";
 import { PALETTES } from "../../lib/palette";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { type SettingsTab, useMailStore } from "../../store/useMailStore";
@@ -456,6 +458,7 @@ export function SettingsDialog() {
     { id: "agent", label: "AI Auto-Reply", icon: <Sparkles className="w-4 h-4" /> },
     { id: "appearance", label: "Appearance", icon: <Settings className="w-4 h-4" /> },
     { id: "storage", label: "Storage", icon: <HardDrive className="w-4 h-4" /> },
+    { id: "updates", label: "Updates", icon: <RefreshCw className="w-4 h-4" /> },
     { id: "shortcuts", label: "Shortcuts", icon: <Keyboard className="w-4 h-4" /> },
   ];
 
@@ -1681,6 +1684,8 @@ export function SettingsDialog() {
                 )}
               </div>
             )}
+
+            {settingsModal.tab === "updates" && <UpdatesSettings />}
 
             {settingsModal.tab === "shortcuts" && (
               <div className="flex flex-col gap-3">
