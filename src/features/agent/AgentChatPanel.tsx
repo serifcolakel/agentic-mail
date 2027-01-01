@@ -9,6 +9,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Clock,
+  Cloud,
   Copy,
   Cpu,
   Edit3,
@@ -20,6 +21,7 @@ import {
   GripVertical,
   History,
   Info,
+  Layers,
   Loader2,
   Lock,
   Mail,
@@ -46,6 +48,7 @@ import {
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
   useEffect,
   useRef,
   useState,
@@ -300,6 +303,30 @@ function ToolIcon({ kind, title }: { kind?: string; title?: string }) {
     return <Globe className={cls} />;
   }
   return <Wrench className={cls} />;
+}
+
+function metaIconForLabel(label: string): ReactNode {
+  const key = label.toLowerCase();
+  if (key === "agent") return <Bot className="w-3 h-3" />;
+  if (key === "provider") return <Cloud className="w-3 h-3" />;
+  if (key.includes("model")) return <Cpu className="w-3 h-3" />;
+  if (key.includes("reason") || key.includes("thought")) return <Brain className="w-3 h-3" />;
+  if (key.includes("effort")) return <Gauge className="w-3 h-3" />;
+  if (key.includes("mode")) return <SlidersHorizontal className="w-3 h-3" />;
+  return <Layers className="w-3 h-3" />;
+}
+
+function MetaChip({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+  return (
+    <span
+      title={`${label}: ${value}`}
+      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] leading-4 text-[var(--text-secondary)] shadow-xs"
+    >
+      <span className="text-[var(--mocha)] shrink-0">{icon}</span>
+      <span className="text-[var(--text-muted)]">{label}</span>
+      <span className="font-medium text-[var(--text-primary)] max-w-[190px] truncate">{value}</span>
+    </span>
+  );
 }
 
 function statusStyle(status?: string) {
@@ -1524,27 +1551,33 @@ export function AgentChatPanel() {
                     <CopyButton text={message.text} label="Copy response" />
                   </div>
                   {message.meta && (
-                    <div className="mt-1 flex flex-wrap items-center justify-end gap-1 text-[9px] text-[var(--text-muted)]">
-                      <span className="max-w-[220px] truncate rounded-md border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5">
-                        <span className="opacity-60">Agent:</span> {message.meta.agentName}
-                      </span>
+                    <div className="mt-2 pt-1.5 border-t border-[var(--border-ring)]/60 flex flex-wrap items-center justify-end gap-1.5">
+                      <MetaChip
+                        icon={metaIconForLabel("agent")}
+                        label="Agent"
+                        value={message.meta.agentName}
+                      />
                       {message.meta.provider && (
-                        <span className="max-w-[180px] truncate rounded-md border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5">
-                          <span className="opacity-60">Provider:</span> {message.meta.provider}
-                        </span>
+                        <MetaChip
+                          icon={metaIconForLabel("provider")}
+                          label="Provider"
+                          value={message.meta.provider}
+                        />
                       )}
                       {message.meta.model && (
-                        <span className="max-w-[220px] truncate rounded-md border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5">
-                          <span className="opacity-60">Model:</span> {message.meta.model}
-                        </span>
+                        <MetaChip
+                          icon={metaIconForLabel("model")}
+                          label="Model"
+                          value={message.meta.model}
+                        />
                       )}
                       {message.meta.details.map((detail, idx) => (
-                        <span
+                        <MetaChip
                           key={`${detail.label}-${idx}`}
-                          className="max-w-[180px] truncate rounded-md border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5"
-                        >
-                          <span className="opacity-60">{detail.label}:</span> {detail.value}
-                        </span>
+                          icon={metaIconForLabel(detail.label)}
+                          label={detail.label}
+                          value={detail.value}
+                        />
                       ))}
                     </div>
                   )}
