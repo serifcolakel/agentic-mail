@@ -53,6 +53,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
@@ -61,7 +62,11 @@ import { Combobox, type ComboboxOption } from "../../components/Combobox";
 import { Tooltip } from "../../components/Tooltip";
 import { useModalLayer } from "../../lib/modalLayer";
 import { tauriMailClient } from "../../providers/TauriMailClient";
-import { type AgentChatMessage, useAgentStore } from "../../store/agentStore";
+import {
+  type AgentChatMessage,
+  type AgentMessageMeta,
+  useAgentStore,
+} from "../../store/agentStore";
 import { useMailStore } from "../../store/useMailStore";
 import type { AgentConfigOption, AgentEvent } from "../../types";
 
@@ -326,6 +331,173 @@ function MetaChip({ icon, label, value }: { icon: ReactNode; label: string; valu
       <span className="text-[var(--text-muted)]">{label}</span>
       <span className="font-medium text-[var(--text-primary)] max-w-[190px] truncate">{value}</span>
     </span>
+  );
+}
+
+function MessageMetaFooter({ meta }: { meta: AgentMessageMeta }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+    width: number;
+  } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+
+  const summaryDetails = meta.details
+    .filter((detail) => {
+      const key = detail.label.toLowerCase();
+      return key.includes("reason") || key.includes("thought") || key.includes("effort");
+    })
+    .slice(0, 2);
+
+  const allDetails = [
+    { label: "Agent", value: meta.agentName },
+    ...(meta.provider ? [{ label: "Provider", value: meta.provider }] : []),
+    ...(meta.model ? [{ label: "Model", value: meta.model }] : []),
+    ...meta.details,
+  ];
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (btnRef.current?.contains(target) || popRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const rect = btnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = Math.min(300, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 220 && rect.top > spaceBelow;
+    setPos(
+      openUp
+        ? { left, bottom: window.innerHeight - rect.top + 6, width }
+        : { left, top: rect.bottom + 6, width },
+    );
+    setOpen(true);
+  };
+
+  const copyAll = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        allDetails.map((detail) => `${detail.label}: ${detail.value}`).join("\n"),
+      );
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
+  return (
+    <>
+      <div className="mt-2 pt-1.5 border-t border-[var(--border-ring)]/60 flex flex-wrap items-center justify-end gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
+          <MetaChip icon={metaIconForLabel("agent")} label="Agent" value={meta.agentName} />
+          {meta.model && (
+            <MetaChip icon={metaIconForLabel("model")} label="Model" value={meta.model} />
+          )}
+          {summaryDetails.map((detail, idx) => (
+            <MetaChip
+              key={`${detail.label}-${idx}`}
+              icon={metaIconForLabel(detail.label)}
+              label={detail.label}
+              value={detail.value}
+            />
+          ))}
+        </div>
+        <button
+          ref={btnRef}
+          type="button"
+          onClick={toggle}
+          aria-label="Show response details"
+          aria-expanded={open}
+          className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] leading-4 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+        >
+          <Info className="w-3 h-3 text-[var(--mocha)]" />
+          Details
+          <ChevronDown className={`w-2.5 h-2.5 transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+      </div>
+
+      {open &&
+        pos &&
+        createPortal(
+          <div
+            ref={popRef}
+            role="dialog"
+            aria-label="Response details"
+            style={{
+              position: "fixed",
+              left: pos.left,
+              ...(pos.top != null ? { top: pos.top } : { bottom: pos.bottom }),
+              width: pos.width,
+            }}
+            className="popover-surface z-[9000] rounded-xl p-2 shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-2 px-1 pb-1.5 border-b border-[var(--border-ring)]">
+              <span className="text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Response details
+              </span>
+              <button
+                type="button"
+                onClick={() => void copyAll()}
+                aria-label="Copy response metadata"
+                className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[9.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                {copied ? (
+                  <Check className="w-3 h-3 text-[var(--success)]" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+            <div className="mt-1.5 flex flex-col gap-0.5">
+              {allDetails.map((detail, idx) => (
+                <div
+                  key={`${detail.label}-${idx}`}
+                  className="flex items-start gap-2 rounded-lg px-1 py-1 text-[10.5px]"
+                >
+                  <span className="flex items-center gap-1.5 w-[92px] shrink-0 text-[var(--text-muted)]">
+                    <span className="text-[var(--mocha)] shrink-0">
+                      {metaIconForLabel(detail.label)}
+                    </span>
+                    {detail.label}
+                  </span>
+                  <span className="flex-1 min-w-0 text-[var(--text-primary)] font-medium break-words">
+                    {detail.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -1550,37 +1722,7 @@ export function AgentChatPanel() {
                     )}
                     <CopyButton text={message.text} label="Copy response" />
                   </div>
-                  {message.meta && (
-                    <div className="mt-2 pt-1.5 border-t border-[var(--border-ring)]/60 flex flex-wrap items-center justify-end gap-1.5">
-                      <MetaChip
-                        icon={metaIconForLabel("agent")}
-                        label="Agent"
-                        value={message.meta.agentName}
-                      />
-                      {message.meta.provider && (
-                        <MetaChip
-                          icon={metaIconForLabel("provider")}
-                          label="Provider"
-                          value={message.meta.provider}
-                        />
-                      )}
-                      {message.meta.model && (
-                        <MetaChip
-                          icon={metaIconForLabel("model")}
-                          label="Model"
-                          value={message.meta.model}
-                        />
-                      )}
-                      {message.meta.details.map((detail, idx) => (
-                        <MetaChip
-                          key={`${detail.label}-${idx}`}
-                          icon={metaIconForLabel(detail.label)}
-                          label={detail.label}
-                          value={detail.value}
-                        />
-                      ))}
-                    </div>
-                  )}
+                  {message.meta && <MessageMetaFooter meta={message.meta} />}
                 </div>
               );
             })}
