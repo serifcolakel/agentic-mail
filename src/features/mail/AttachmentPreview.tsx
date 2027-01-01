@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Tooltip } from "../../components/Tooltip";
+import { useModalLayer } from "../../lib/modalLayer";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import type { AttachmentMeta } from "../../types";
 
@@ -19,6 +20,7 @@ export function AttachmentPreview({
   attachment: AttachmentMeta;
   onClose: () => void;
 }) {
+  const { zIndex, raise } = useModalLayer(`attachment-${attachment.id}`, true);
   const [url, setUrl] = useState<string | null>(null);
   const [text, setText] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -81,7 +83,9 @@ export function AttachmentPreview({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+      style={{ zIndex }}
+      onPointerDownCapture={raise}
+      className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div

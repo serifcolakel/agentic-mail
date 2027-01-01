@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useShallow } from "zustand/react/shallow";
 import { AccountSwitcher } from "../../components/AccountSwitcher";
 import { AppLogo } from "../../components/AppLogo";
 import { Tooltip } from "../../components/Tooltip";
@@ -89,7 +90,28 @@ export function Sidebar() {
     syncAccountFolders,
     syncFullAll,
     markFolderAllRead,
-  } = useMailStore();
+  } = useMailStore(
+    useShallow((s) => ({
+      activeAccountId: s.activeAccountId,
+      folders: s.folders,
+      activeFolderId: s.activeFolderId,
+      virtualView: s.virtualView,
+      wsConnected: s.wsConnected,
+      sidebarCollapsed: s.sidebarCollapsed,
+      snoozedUntil: s.snoozedUntil,
+      setActiveFolder: s.setActiveFolder,
+      setVirtualView: s.setVirtualView,
+      setSidebarCollapsed: s.setSidebarCollapsed,
+      openCompose: s.openCompose,
+      openSettings: s.openSettings,
+      openScheduled: s.openScheduled,
+      loadAccountData: s.loadAccountData,
+      syncFolder: s.syncFolder,
+      syncAccountFolders: s.syncAccountFolders,
+      syncFullAll: s.syncFullAll,
+      markFolderAllRead: s.markFolderAllRead,
+    })),
+  );
 
   const openAgentChat = useAgentStore((s) => s.openChat);
   const [addingFolder, setAddingFolder] = useState(false);

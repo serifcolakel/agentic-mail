@@ -9,6 +9,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Clock,
+  Cloud,
   Copy,
   Cpu,
   Edit3,
@@ -20,6 +21,7 @@ import {
   GripVertical,
   History,
   Info,
+  Layers,
   Loader2,
   Lock,
   Mail,
@@ -46,17 +48,25 @@ import {
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
   useEffect,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { Combobox, type ComboboxOption } from "../../components/Combobox";
 import { Tooltip } from "../../components/Tooltip";
+import { useModalLayer } from "../../lib/modalLayer";
 import { tauriMailClient } from "../../providers/TauriMailClient";
-import { type AgentChatMessage, useAgentStore } from "../../store/agentStore";
+import {
+  type AgentChatMessage,
+  type AgentMessageMeta,
+  useAgentStore,
+} from "../../store/agentStore";
 import { useMailStore } from "../../store/useMailStore";
 import type { AgentConfigOption, AgentEvent } from "../../types";
 
@@ -300,6 +310,197 @@ function ToolIcon({ kind, title }: { kind?: string; title?: string }) {
   return <Wrench className={cls} />;
 }
 
+function metaIconForLabel(label: string): ReactNode {
+  const key = label.toLowerCase();
+  if (key === "agent") return <Bot className="w-3 h-3" />;
+  if (key === "provider") return <Cloud className="w-3 h-3" />;
+  if (key.includes("model")) return <Cpu className="w-3 h-3" />;
+  if (key.includes("reason") || key.includes("thought")) return <Brain className="w-3 h-3" />;
+  if (key.includes("effort")) return <Gauge className="w-3 h-3" />;
+  if (key.includes("mode")) return <SlidersHorizontal className="w-3 h-3" />;
+  return <Layers className="w-3 h-3" />;
+}
+
+function MetaChip({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+  return (
+    <span
+      title={`${label}: ${value}`}
+      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] leading-4 text-[var(--text-secondary)] shadow-xs"
+    >
+      <span className="text-[var(--mocha)] shrink-0">{icon}</span>
+      <span className="text-[var(--text-muted)]">{label}</span>
+      <span className="font-medium text-[var(--text-primary)] max-w-[190px] truncate">{value}</span>
+    </span>
+  );
+}
+
+function MessageMetaFooter({ meta }: { meta: AgentMessageMeta }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+    width: number;
+  } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+
+  const summaryDetails = meta.details
+    .filter((detail) => {
+      const key = detail.label.toLowerCase();
+      return key.includes("reason") || key.includes("thought") || key.includes("effort");
+    })
+    .slice(0, 2);
+
+  const allDetails = [
+    { label: "Agent", value: meta.agentName },
+    ...(meta.provider ? [{ label: "Provider", value: meta.provider }] : []),
+    ...(meta.model ? [{ label: "Model", value: meta.model }] : []),
+    ...meta.details,
+  ];
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (btnRef.current?.contains(target) || popRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const rect = btnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = Math.min(300, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 220 && rect.top > spaceBelow;
+    setPos(
+      openUp
+        ? { left, bottom: window.innerHeight - rect.top + 6, width }
+        : { left, top: rect.bottom + 6, width },
+    );
+    setOpen(true);
+  };
+
+  const copyAll = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        allDetails.map((detail) => `${detail.label}: ${detail.value}`).join("\n"),
+      );
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
+  return (
+    <>
+      <div className="mt-2 pt-1.5 border-t border-[var(--border-ring)]/60 flex flex-wrap items-center justify-end gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
+          <MetaChip icon={metaIconForLabel("agent")} label="Agent" value={meta.agentName} />
+          {meta.model && (
+            <MetaChip icon={metaIconForLabel("model")} label="Model" value={meta.model} />
+          )}
+          {summaryDetails.map((detail, idx) => (
+            <MetaChip
+              key={`${detail.label}-${idx}`}
+              icon={metaIconForLabel(detail.label)}
+              label={detail.label}
+              value={detail.value}
+            />
+          ))}
+        </div>
+        <button
+          ref={btnRef}
+          type="button"
+          onClick={toggle}
+          aria-label="Show response details"
+          aria-expanded={open}
+          className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] leading-4 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+        >
+          <Info className="w-3 h-3 text-[var(--mocha)]" />
+          Details
+          <ChevronDown className={`w-2.5 h-2.5 transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+      </div>
+
+      {open &&
+        pos &&
+        createPortal(
+          <div
+            ref={popRef}
+            role="dialog"
+            aria-label="Response details"
+            style={{
+              position: "fixed",
+              left: pos.left,
+              ...(pos.top != null ? { top: pos.top } : { bottom: pos.bottom }),
+              width: pos.width,
+            }}
+            className="popover-surface z-[9000] rounded-xl p-2 shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-2 px-1 pb-1.5 border-b border-[var(--border-ring)]">
+              <span className="text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Response details
+              </span>
+              <button
+                type="button"
+                onClick={() => void copyAll()}
+                aria-label="Copy response metadata"
+                className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[9.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                {copied ? (
+                  <Check className="w-3 h-3 text-[var(--success)]" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+            <div className="mt-1.5 flex flex-col gap-0.5">
+              {allDetails.map((detail, idx) => (
+                <div
+                  key={`${detail.label}-${idx}`}
+                  className="flex items-start gap-2 rounded-lg px-1 py-1 text-[10.5px]"
+                >
+                  <span className="flex items-center gap-1.5 w-[92px] shrink-0 text-[var(--text-muted)]">
+                    <span className="text-[var(--mocha)] shrink-0">
+                      {metaIconForLabel(detail.label)}
+                    </span>
+                    {detail.label}
+                  </span>
+                  <span className="flex-1 min-w-0 text-[var(--text-primary)] font-medium break-words">
+                    {detail.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
 function statusStyle(status?: string) {
   switch (status) {
     case "completed":
@@ -335,10 +536,16 @@ export function AgentChatPanel() {
     messages,
     permissions,
     chatError,
+    pendingContext,
     history,
     tokenUsage,
     contextUsage,
+    favoriteAgentId,
+    favoriteConfigValues,
     closeChat,
+    clearPendingContext,
+    toggleFavoriteAgent,
+    toggleFavoriteConfigValue,
     selectAgent,
     startSession,
     sendPrompt,
@@ -351,7 +558,42 @@ export function AgentChatPanel() {
     resetChat,
     loadHistory,
     loadAgents,
-  } = useAgentStore();
+  } = useAgentStore(
+    useShallow((s) => ({
+      agents: s.agents,
+      selectedAgentId: s.selectedAgentId,
+      chatOpen: s.chatOpen,
+      session: s.session,
+      starting: s.starting,
+      running: s.running,
+      messages: s.messages,
+      permissions: s.permissions,
+      chatError: s.chatError,
+      pendingContext: s.pendingContext,
+      history: s.history,
+      tokenUsage: s.tokenUsage,
+      contextUsage: s.contextUsage,
+      favoriteAgentId: s.favoriteAgentId,
+      favoriteConfigValues: s.favoriteConfigValues,
+      closeChat: s.closeChat,
+      clearPendingContext: s.clearPendingContext,
+      toggleFavoriteAgent: s.toggleFavoriteAgent,
+      toggleFavoriteConfigValue: s.toggleFavoriteConfigValue,
+      selectAgent: s.selectAgent,
+      startSession: s.startSession,
+      sendPrompt: s.sendPrompt,
+      cancel: s.cancel,
+      respondPermission: s.respondPermission,
+      setMode: s.setMode,
+      setConfigOption: s.setConfigOption,
+      restoreHistory: s.restoreHistory,
+      deleteHistory: s.deleteHistory,
+      resetChat: s.resetChat,
+      loadHistory: s.loadHistory,
+      loadAgents: s.loadAgents,
+    })),
+  );
+  const { zIndex, raise } = useModalLayer("agent-chat", chatOpen);
   const agentConfig = useMailStore((s) => s.agentConfig);
   const mailAccounts = useMailStore((s) => s.accounts);
   const activeAccountId = useMailStore((s) => s.activeAccountId);
@@ -419,7 +661,7 @@ export function AgentChatPanel() {
     if (!chatOpen || minimized) return;
     const timer = window.setTimeout(() => inputRef.current?.focus(), 60);
     return () => window.clearTimeout(timer);
-  }, [chatOpen, minimized, selectedAgentId]);
+  }, [chatOpen, minimized, selectedAgentId, pendingContext]);
 
   useEffect(() => {
     if (!chatOpen || agentConfig) return;
@@ -531,13 +773,29 @@ export function AgentChatPanel() {
   }, [running]);
 
   useEffect(() => {
-    if (!chatOpen || !ready || session || starting || newChatMode) return;
+    if (session) autoStartRef.current = null;
+  }, [session]);
+
+  useEffect(() => {
+    if (!chatOpen || !ready || session || starting || newChatMode || pendingContext || chatError) {
+      return;
+    }
     if (!selectedAgentId) return;
     const key = `${selectedAgentId}:${chatOpen}`;
     if (autoStartRef.current === key) return;
     autoStartRef.current = key;
     void startSession(selectedAgentId, { fresh: true });
-  }, [chatOpen, ready, session, starting, newChatMode, selectedAgentId, startSession]);
+  }, [
+    chatOpen,
+    ready,
+    session,
+    starting,
+    newChatMode,
+    selectedAgentId,
+    pendingContext,
+    chatError,
+    startSession,
+  ]);
 
   useEffect(() => {
     if (mentionStart === null) return;
@@ -646,7 +904,11 @@ export function AgentChatPanel() {
       .reverse()
       .find((m) => m.role === "assistant" || m.role === "user" || m.role === "tool");
     return (
-      <div className="fixed bottom-3 right-3 z-50 glass-float rounded-xl pl-2.5 pr-1.5 py-2 flex items-center gap-2.5">
+      <div
+        style={{ zIndex: zIndex + 1 }}
+        onPointerDownCapture={raise}
+        className="fixed bottom-3 right-3 glass-float rounded-xl pl-2.5 pr-1.5 py-2 flex items-center gap-2.5"
+      >
         <span className="w-8 h-8 rounded-full bg-[var(--espresso)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
           <Bot className="w-4 h-4" />
         </span>
@@ -759,8 +1021,8 @@ export function AgentChatPanel() {
   const handleNewChat = async () => {
     setHistoryOpen(false);
     setPolicyOpen(false);
-    setNewChatMode(true);
     await resetChat();
+    setNewChatMode(false);
     inputRef.current?.focus();
   };
 
@@ -793,6 +1055,10 @@ export function AgentChatPanel() {
       lines.push(`- account_id: ${active.account_id}`);
       lines.push(`- folder_id: ${active.folder_id}`);
       lines.push(`- thread_id: ${active.thread_id}`);
+      if (active.message_id_header) {
+        lines.push(`- message_id_header: ${active.message_id_header}`);
+      }
+      if (active.in_reply_to) lines.push(`- in_reply_to: ${active.in_reply_to}`);
       lines.push(`- from: ${active.from_name} <${active.from_addr}>`);
       if (active.to_addrs.length > 0) lines.push(`- to: ${active.to_addrs.join(", ")}`);
       if (active.cc_addrs.length > 0) lines.push(`- cc: ${active.cc_addrs.join(", ")}`);
@@ -952,6 +1218,12 @@ export function AgentChatPanel() {
           {
             value: selectedAgentId,
             label: selectedAgentId,
+            starred: favoriteAgentId === selectedAgentId,
+            onToggleStar: () => toggleFavoriteAgent(selectedAgentId),
+            starLabel:
+              favoriteAgentId === selectedAgentId
+                ? "Remove favorite agent"
+                : "Pin as favorite agent",
             icon: <Bot className="w-3 h-3" />,
             iconClass: "combo-ico combo-ico-agent",
           },
@@ -960,6 +1232,10 @@ export function AgentChatPanel() {
     ...agents.map((a) => ({
       value: a.id,
       label: `${a.name}${a.status === "ready" ? "" : " (not installed)"}`,
+      starred: favoriteAgentId === a.id,
+      onToggleStar: () => toggleFavoriteAgent(a.id),
+      starLabel:
+        favoriteAgentId === a.id ? `Remove ${a.name} from favorites` : `Pin ${a.name} as favorite`,
       icon: <Bot className="w-3 h-3" />,
       iconClass: "combo-ico combo-ico-agent",
     })),
@@ -967,9 +1243,16 @@ export function AgentChatPanel() {
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-40 bg-black/5 pointer-events-none" />
       <div
-        style={expanded ? undefined : { width: `${widthPct}vw`, height }}
+        aria-hidden="true"
+        style={{ zIndex }}
+        className="fixed inset-0 bg-black/5 pointer-events-none"
+      />
+      <div
+        style={
+          expanded ? { zIndex: zIndex + 1 } : { zIndex: zIndex + 1, width: `${widthPct}vw`, height }
+        }
+        onPointerDownCapture={raise}
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
@@ -985,7 +1268,7 @@ export function AgentChatPanel() {
           setDraggingFiles(false);
           if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files);
         }}
-        className={`fixed bottom-3 right-3 z-50 glass-float rounded-2xl flex flex-col transition-[width,height] duration-150 ${
+        className={`fixed bottom-3 right-3 glass-float rounded-2xl flex flex-col transition-[width,height] duration-150 ${
           expanded ? "left-3 top-3" : "max-w-[calc(100vw-24px)] max-h-[calc(100vh-24px)]"
         }`}
       >
@@ -1439,6 +1722,7 @@ export function AgentChatPanel() {
                     )}
                     <CopyButton text={message.text} label="Copy response" />
                   </div>
+                  {message.meta && <MessageMetaFooter meta={message.meta} />}
                 </div>
               );
             })}
@@ -1641,10 +1925,25 @@ export function AgentChatPanel() {
                 ) : (
                   <SlidersHorizontal className="w-3 h-3" />
                 );
+                const favoriteValue =
+                  selectedAgentId != null
+                    ? favoriteConfigValues[`${selectedAgentId}:${opt.id}`]
+                    : undefined;
+                const starFor = (optionValue: string) =>
+                  selectedAgentId
+                    ? () => toggleFavoriteConfigValue(selectedAgentId, opt.id, optionValue)
+                    : undefined;
+                const starLabelFor = (optionValue: string, label: string) =>
+                  favoriteValue === optionValue
+                    ? `Remove ${label} as default`
+                    : `Use ${label} as default`;
                 const options: ComboboxOption[] = values.map((o) => ({
                   value: o.value,
                   label: o.name ?? o.value,
                   ...(o.description ? { description: o.description } : {}),
+                  starred: favoriteValue === o.value,
+                  onToggleStar: starFor(o.value),
+                  starLabel: starLabelFor(o.value, o.name ?? o.value),
                   icon: optionIcon,
                   iconClass: `combo-ico ${
                     isModel
@@ -1658,6 +1957,9 @@ export function AgentChatPanel() {
                   options.unshift({
                     value: opt.currentValue,
                     label: opt.currentValue,
+                    starred: favoriteValue === opt.currentValue,
+                    onToggleStar: starFor(opt.currentValue),
+                    starLabel: starLabelFor(opt.currentValue, opt.currentValue),
                     icon: optionIcon,
                     iconClass: `combo-ico ${
                       isModel
@@ -1740,6 +2042,21 @@ export function AgentChatPanel() {
               )}
             </div>
 
+            {pendingContext && (
+              <div className="flex items-center justify-between gap-2 px-2.5 pt-2">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-ring)] bg-[var(--bg-selected)] px-2 py-1 text-[10px] font-medium text-[var(--espresso)]">
+                  <Mail className="w-3 h-3 shrink-0" /> Email context attached
+                </span>
+                <button
+                  type="button"
+                  onClick={clearPendingContext}
+                  aria-label="Remove attached email context"
+                  className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--bg-hover)]"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
             {pendingAttachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5 px-2.5 pt-2">
                 {pendingAttachments.map((att) => (
@@ -1853,7 +2170,9 @@ export function AgentChatPanel() {
                 rows={2}
                 placeholder={
                   ready
-                    ? "Ask about your mail... type @ to reference a mail"
+                    ? pendingContext
+                      ? "Ask about this email..."
+                      : "Ask about your mail... type @ to reference a mail"
                     : "Install an agent to start chatting..."
                 }
                 disabled={starting}

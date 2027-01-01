@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Star,
   Trash2,
   X,
@@ -27,8 +28,16 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { AppLogo } from "../../components/AppLogo";
 import { Tooltip } from "../../components/Tooltip";
+import {
+  MAIL_AI_ACTIONS,
+  type MailAiActionId,
+  askAboutMail,
+  runMailAiAction,
+} from "../../lib/mailAi";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { type FilterTab, useMailStore } from "../../store/useMailStore";
 import type { Contact, MessageSummary } from "../../types";
@@ -124,7 +133,39 @@ export function MessageList() {
     snoozeMessage,
     syncActiveAccount,
     syncProgress,
-  } = useMailStore();
+  } = useMailStore(
+    useShallow((s) => ({
+      messages: s.messages,
+      activeAccountId: s.activeAccountId,
+      selectedIds: s.selectedIds,
+      activeMessage: s.activeMessage,
+      filterTab: s.filterTab,
+      searchQuery: s.searchQuery,
+      loadingMessages: s.loadingMessages,
+      loadingMore: s.loadingMore,
+      hasMoreMessages: s.hasMoreMessages,
+      loadMoreMessages: s.loadMoreMessages,
+      density: s.density,
+      folders: s.folders,
+      virtualView: s.virtualView,
+      snoozedUntil: s.snoozedUntil,
+      setFilterTab: s.setFilterTab,
+      setSearchQuery: s.setSearchQuery,
+      openMessage: s.openMessage,
+      toggleSelect: s.toggleSelect,
+      setSelection: s.setSelection,
+      clearSelection: s.clearSelection,
+      markRead: s.markRead,
+      markFolderAllRead: s.markFolderAllRead,
+      toggleStar: s.toggleStar,
+      archiveMessages: s.archiveMessages,
+      deleteMessages: s.deleteMessages,
+      moveMessages: s.moveMessages,
+      snoozeMessage: s.snoozeMessage,
+      syncActiveAccount: s.syncActiveAccount,
+      syncProgress: s.syncProgress,
+    })),
+  );
   const parentRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -342,11 +383,27 @@ export function MessageList() {
     e.preventDefault();
     if (!selectedIds.has(m.id)) setSelection([m.id]);
     anchorRef.current = m.id;
-    const menuWidth = 200;
-    const menuHeight = 190;
+    const menuWidth = 232;
+    const menuHeight = 440;
     const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuWidth - 8));
     const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuHeight - 8));
     setContextMenu({ x, y, message: m });
+  };
+
+  const handleContextAiAction = (actionId: MailAiActionId) => {
+    const message = contextMenu?.message;
+    if (!message) return;
+    void runMailAiAction(message.id, actionId).then((result) => {
+      if (!result.ok) toast.error(result.error ?? "AI action failed");
+    });
+  };
+
+  const handleContextAskAi = () => {
+    const message = contextMenu?.message;
+    if (!message) return;
+    void askAboutMail(message.id).then((result) => {
+      if (!result.ok) toast.error(result.error ?? "Could not open agent chat");
+    });
   };
 
   const contextTargets = contextMenu
@@ -950,7 +1007,7 @@ export function MessageList() {
             style={{ left: contextMenu.x, top: contextMenu.y }}
             onMouseDown={(e) => e.stopPropagation()}
             onContextMenu={(e) => e.preventDefault()}
-            className="fixed z-[9999] w-48 glass-modal rounded-xl p-1 shadow-xl text-xs"
+            className="fixed z-[9999] w-56 glass-modal rounded-xl p-1 shadow-xl text-xs"
           >
             {contextTargets.length > 1 && (
               <div className="px-2 py-1 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
@@ -984,6 +1041,27 @@ export function MessageList() {
               className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
               <Archive className="w-3.5 h-3.5" /> Archive
+            </button>
+            <div className="my-1 h-px bg-[var(--border-ring)]" />
+            <div className="px-2 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+              <Sparkles className="w-3 h-3" /> Ask Mail Agent
+            </div>
+            {MAIL_AI_ACTIONS.map((action) => (
+              <button
+                key={action.id}
+                onClick={() => runContextAction(() => handleContextAiAction(action.id))}
+                className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[var(--mocha)]" />
+                {action.label}
+              </button>
+            ))}
+            <button
+              onClick={() => runContextAction(() => handleContextAskAi())}
+              className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[var(--mocha)]" />
+              Ask about this email…
             </button>
             <div className="my-1 h-px bg-[var(--border-ring)]" />
             <button

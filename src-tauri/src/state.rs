@@ -23,8 +23,9 @@ impl AppState {
         ws_url: String,
         agent: Arc<AgentRuntime>,
         auto_reply_harness: Arc<dyn AutoReplyHarness>,
+        initial_config: SystemPromptConfig,
     ) -> Self {
-        let registry = HarnessRegistry::new(SystemPromptConfig::default());
+        let registry = HarnessRegistry::new(initial_config);
         Self {
             store,
             bus,

@@ -62,6 +62,8 @@ pub enum AgentDecision {
         subject: String,
         body_text: String,
         confidence: f32,
+        #[serde(default)]
+        draft_id: Option<String>,
     },
     AutoReply {
         subject: String,

@@ -1,7 +1,9 @@
 import { CalendarClock, Check, Clock, Paperclip, Pencil, Trash2, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { Tooltip } from "../../components/Tooltip";
+import { useModalLayer } from "../../lib/modalLayer";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { useMailStore } from "../../store/useMailStore";
 import type { ComposeAttachment, ScheduledMessage } from "../../types";
@@ -32,7 +34,16 @@ export function ScheduledModal() {
     closeScheduled,
     deleteScheduled,
     updateScheduled,
-  } = useMailStore();
+  } = useMailStore(
+    useShallow((s) => ({
+      scheduledModalOpen: s.scheduledModalOpen,
+      scheduledMessages: s.scheduledMessages,
+      closeScheduled: s.closeScheduled,
+      deleteScheduled: s.deleteScheduled,
+      updateScheduled: s.updateScheduled,
+    })),
+  );
+  const { zIndex, raise } = useModalLayer("scheduled", scheduledModalOpen);
 
   const [editing, setEditing] = useState<ScheduledMessage | null>(null);
   const [toText, setToText] = useState("");
@@ -112,7 +123,9 @@ export function ScheduledModal() {
 
   return (
     <div
-      className="fixed inset-0 z-[75] bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
+      style={{ zIndex }}
+      onPointerDownCapture={raise}
+      className="fixed inset-0 bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={closeScheduled}
     >
       <div

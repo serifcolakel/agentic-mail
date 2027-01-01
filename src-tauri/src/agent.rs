@@ -47,6 +47,38 @@ impl AgentRuntime {
     }
 }
 
+fn agent_config_path(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join("agent_config.json")
+}
+
+/// Loads the persisted auto-reply config, falling back to defaults when the
+/// file is missing or unreadable.
+pub fn load_agent_config(data_dir: &std::path::Path) -> SystemPromptConfig {
+    let path = agent_config_path(data_dir);
+    match std::fs::read_to_string(&path) {
+        Ok(raw) => match serde_json::from_str::<SystemPromptConfig>(&raw) {
+            Ok(cfg) => cfg,
+            Err(err) => {
+                tracing::warn!("Ignoring invalid agent config at {}: {err}", path.display());
+                SystemPromptConfig::default()
+            }
+        },
+        Err(_) => SystemPromptConfig::default(),
+    }
+}
+
+/// Persists the auto-reply config so it survives app restarts.
+pub fn save_agent_config(
+    data_dir: &std::path::Path,
+    cfg: &SystemPromptConfig,
+) -> Result<(), String> {
+    std::fs::create_dir_all(data_dir).map_err(|e| format!("Failed to create data dir: {e}"))?;
+    let json = serde_json::to_vec_pretty(cfg)
+        .map_err(|e| format!("Failed to serialize agent config: {e}"))?;
+    std::fs::write(agent_config_path(data_dir), json)
+        .map_err(|e| format!("Failed to save agent config: {e}"))
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentAttachmentInput {
@@ -82,12 +114,15 @@ pub struct AppApproval {
     pub pending_meta: Arc<std::sync::Mutex<HashMap<String, (String, String)>>>,
     pub policy: PermissionPolicy,
     pub session_holder: Arc<Mutex<Option<String>>>,
+    /// Background auto-reply sessions have no interactive approver, so they
+    /// auto-approve every tool call (still audited) instead of hanging 300s.
+    pub force_auto: bool,
 }
 
 #[async_trait::async_trait]
 impl ToolApproval for AppApproval {
     async fn approve(&self, _tool: &str, title: &str, args: &Value) -> ApprovalOutcome {
-        if self.policy.read().await.as_str() == "auto" {
+        if self.force_auto || self.policy.read().await.as_str() == "auto" {
             return ApprovalOutcome::Auto;
         }
         let session_id = self.session_holder.lock().await.clone().unwrap_or_default();
@@ -121,7 +156,14 @@ impl ToolApproval for AppApproval {
     }
 }
 
-pub type DraftCollector = Arc<Mutex<Option<(String, String)>>>;
+#[derive(Debug, Clone)]
+pub struct CollectedDraft {
+    pub draft_id: String,
+    pub subject: String,
+    pub body_text: String,
+}
+
+pub type DraftCollector = Arc<Mutex<Option<CollectedDraft>>>;
 
 pub struct StoreToolHandler {
     pub store: MailStore,
@@ -492,19 +534,32 @@ impl MailToolHandler for StoreToolHandler {
         if let Err(err) = self.store.record_agent_audit(&entry).await {
             tracing::warn!("failed to record agent audit: {err}");
         }
-        if result.is_ok() && tool == "create_draft" {
-            if let Some(collector) = &self.draft_collector {
-                let subject = args
-                    .get("subject")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default()
-                    .to_string();
-                let body_text = args
-                    .get("body_text")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default()
-                    .to_string();
-                *collector.lock().await = Some((subject, body_text));
+        if let Ok(ref value) = result {
+            if tool == "create_draft" {
+                if let Some(collector) = &self.draft_collector {
+                    let draft_id = value
+                        .get("draft_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    if !draft_id.is_empty() {
+                        let subject = args
+                            .get("subject")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string();
+                        let body_text = args
+                            .get("body_text")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string();
+                        *collector.lock().await = Some(CollectedDraft {
+                            draft_id,
+                            subject,
+                            body_text,
+                        });
+                    }
+                }
             }
         }
         result
@@ -521,6 +576,7 @@ pub async fn start_session_internal(
     cwd: Option<String>,
     resume_session_id: Option<String>,
     draft_collector: Option<DraftCollector>,
+    force_auto_approve: bool,
 ) -> Result<(Arc<AgentSession>, SessionStart, McpServer), String> {
     let launch = mail_agent_acp::resolve_launch(&runtime.data_dir, agent_id)?;
 
@@ -531,6 +587,7 @@ pub async fn start_session_internal(
         pending_meta: runtime.pending_meta.clone(),
         policy: runtime.permission_policy.clone(),
         session_holder: session_holder.clone(),
+        force_auto: force_auto_approve,
     });
     let handler = Arc::new(StoreToolHandler {
         store: store.clone(),
@@ -666,6 +723,7 @@ pub async fn agent_session_start(
         cwd,
         resume_session_id,
         None,
+        false,
     )
     .await?;
 
@@ -1070,6 +1128,7 @@ impl AutoReplyHarness for AcpAutoReplyHarness {
             None,
             None,
             Some(collector.clone()),
+            true,
         )
         .await
         .map_err(mail_core::MailError::Internal)?;
@@ -1094,16 +1153,66 @@ impl AutoReplyHarness for AcpAutoReplyHarness {
 
         let draft = collector.lock().await.clone();
         match draft {
-            Some((subject, body_text)) => Ok(AgentDecision::CreateDraft {
-                subject,
-                body_text,
+            Some(draft) => Ok(AgentDecision::CreateDraft {
+                subject: draft.subject,
+                body_text: draft.body_text,
                 confidence: 0.8,
+                draft_id: Some(draft.draft_id),
             }),
             None => Ok(AgentDecision::Ignore {
                 reason: "Agent did not create a draft".into(),
             }),
         }
     }
+}
+
+fn email_domain(addr: &str) -> Option<String> {
+    addr.rsplit_once('@')
+        .map(|(_, domain)| domain.trim().to_ascii_lowercase())
+        .filter(|d| !d.is_empty())
+}
+
+async fn auto_send_draft(
+    store: &MailStore,
+    bus: &EventBus,
+    draft_id: &str,
+    account_email: &str,
+    require_approval_for_external: bool,
+) -> Result<(), String> {
+    let draft = store
+        .get_message(draft_id)
+        .await
+        .map_err(|e| format!("draft not found: {e}"))?;
+    if draft.to_addrs.is_empty() {
+        return Err("draft has no recipients".into());
+    }
+    if require_approval_for_external {
+        let own_domain = email_domain(account_email);
+        let external = draft
+            .to_addrs
+            .iter()
+            .chain(draft.cc_addrs.iter())
+            .any(|addr| email_domain(addr) != own_domain);
+        if external {
+            return Err("external recipient requires approval".into());
+        }
+    }
+    let input = ComposeEmailInput {
+        account_id: draft.account_id.clone(),
+        to_addrs: draft.to_addrs.clone(),
+        cc_addrs: draft.cc_addrs.clone(),
+        subject: draft.subject.clone(),
+        body_text: draft.body_text.clone(),
+        body_html: draft.body_html.clone(),
+        in_reply_to: draft.in_reply_to.clone(),
+        thread_id: Some(draft.thread_id.clone()),
+        draft_id: Some(draft.id.clone()),
+        attachments: vec![],
+    };
+    mail_sync::send_email(store, bus, input)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 pub fn spawn_auto_reply_worker(
@@ -1116,6 +1225,9 @@ pub fn spawn_auto_reply_worker(
     tauri::async_runtime::spawn(async move {
         let mut rx = bus.subscribe();
         let mut processed: HashSet<String> = HashSet::new();
+        // Cap concurrent agent sessions so a batch of new mail cannot spawn an
+        // unbounded number of ACP processes and starve the app.
+        let concurrency = Arc::new(tokio::sync::Semaphore::new(2));
         loop {
             match rx.recv().await {
                 Ok(MailEvent::NewMessage {
@@ -1147,10 +1259,19 @@ pub fn spawn_auto_reply_worker(
                     let store = store.clone();
                     let bus = bus.clone();
                     let harness = harness.clone();
+                    let concurrency = concurrency.clone();
                     tokio::spawn(async move {
+                        let _permit = match concurrency.acquire_owned().await {
+                            Ok(permit) => permit,
+                            Err(_) => return,
+                        };
                         let Ok(msg) = store.get_message(&message_id).await else {
                             return;
                         };
+                        // Never auto-reply to our own drafts/sent copies.
+                        if msg.labels.iter().any(|l| l == "draft") {
+                            return;
+                        }
                         let account_email = store
                             .list_accounts()
                             .await
@@ -1158,29 +1279,59 @@ pub fn spawn_auto_reply_worker(
                             .and_then(|accs| accs.into_iter().find(|a| a.id == account_id))
                             .map(|a| a.email)
                             .unwrap_or_default();
+                        let auto_send = cfg.auto_send;
+                        let require_approval_for_external = cfg.require_approval_for_external;
                         let ctx = AgentContext {
                             account_id: account_id.clone(),
-                            account_email,
+                            account_email: account_email.clone(),
                             incoming_message: msg.clone(),
                             prompt_config: cfg,
                         };
-                        let (summary, extra) = match harness.evaluate(&ctx).await {
-                            Ok(AgentDecision::CreateDraft { subject, .. }) => (
-                                format!("AI draft ready for mail from {}", msg.from_addr),
-                                Some(subject),
-                            ),
-                            Ok(AgentDecision::AutoReply { subject, .. }) => (
-                                format!("AI reply ready for mail from {}", msg.from_addr),
-                                Some(subject),
-                            ),
-                            Ok(AgentDecision::Ignore { reason }) => (
-                                format!("Agent skipped mail from {}: {reason}", msg.from_addr),
-                                None,
-                            ),
-                            Err(err) => (format!("Auto-reply failed: {err}"), None),
+                        let summary = match harness.evaluate(&ctx).await {
+                            Ok(AgentDecision::CreateDraft {
+                                subject: _,
+                                body_text: _,
+                                draft_id,
+                                ..
+                            }) => {
+                                let mut summary =
+                                    format!("AI draft ready for mail from {}", msg.from_addr);
+                                if auto_send {
+                                    if let Some(draft_id) = draft_id.as_deref() {
+                                        match auto_send_draft(
+                                            &store,
+                                            &bus,
+                                            draft_id,
+                                            &account_email,
+                                            require_approval_for_external,
+                                        )
+                                        .await
+                                        {
+                                            Ok(()) => {
+                                                summary =
+                                                    format!("AI reply sent to {}", msg.from_addr);
+                                            }
+                                            Err(reason) => {
+                                                summary = format!(
+                                                    "AI draft ready for mail from {} ({reason})",
+                                                    msg.from_addr
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                                summary
+                            }
+                            Ok(AgentDecision::AutoReply { subject, .. }) => {
+                                format!("AI reply ready for mail from {}: {subject}", msg.from_addr)
+                            }
+                            Ok(AgentDecision::Ignore { reason }) => {
+                                format!("Agent skipped mail from {}: {reason}", msg.from_addr)
+                            }
+                            Err(err) => format!("Auto-reply failed: {err}"),
                         };
                         tracing::info!("auto-reply finished: {summary}");
-                        let _ = (app, extra);
+                        let _ = app;
                         bus.publish(MailEvent::AgentEvent {
                             account_id,
                             message_id,
@@ -1220,6 +1371,33 @@ mod tests {
             .await
             .unwrap();
         (store, bus, account)
+    }
+
+    #[test]
+    fn agent_config_roundtrips_on_disk() {
+        let dir = std::env::temp_dir().join(format!("velox-agent-cfg-{}", Uuid::new_v4()));
+        let missing = load_agent_config(&dir);
+        assert!(!missing.enabled);
+        assert_eq!(missing.permission_policy, "ask");
+
+        let cfg = SystemPromptConfig {
+            enabled: true,
+            persona: "Support".into(),
+            tone: "Warm".into(),
+            system_prompt: "Be helpful".into(),
+            auto_send: true,
+            require_approval_for_external: false,
+            max_tokens: 600,
+            agent_id: Some("opencode".into()),
+            permission_policy: "auto".into(),
+        };
+        save_agent_config(&dir, &cfg).unwrap();
+        let loaded = load_agent_config(&dir);
+        assert!(loaded.enabled);
+        assert!(loaded.auto_send);
+        assert_eq!(loaded.agent_id.as_deref(), Some("opencode"));
+        assert_eq!(loaded.permission_policy, "auto");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

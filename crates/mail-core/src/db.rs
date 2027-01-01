@@ -10,8 +10,9 @@ use crate::error::{MailError, MailResult};
 use crate::models::{
     Account, AccountKind, AgentAuditEntry, AgentMemoryEntry, AttachmentMeta, ComposeAttachment,
     Contact, CreateAccountInput, CreateRuleInput, CreateScheduledInput, Folder, FolderRole,
-    MailRule, MessageDetail, MessageSummary, NewMessageRecord, RuleAction, RuleCondition,
-    RuleMatchMode, ScheduledAttachmentMeta, ScheduledMessage, StorageStats, UpdateScheduledInput,
+    IntegrationRecord, MailRule, MessageDetail, MessageSummary, NewMessageRecord, RuleAction,
+    RuleCondition, RuleMatchMode, ScheduledAttachmentMeta, ScheduledMessage, StorageStats,
+    UpdateScheduledInput,
 };
 
 /// SQLite-backed mail repository tuned for minimal RAM footprint:
@@ -230,6 +231,14 @@ impl MailStore {
             "#,
             r#"
             CREATE INDEX IF NOT EXISTS idx_agent_audit_created ON agent_audit_log(created_at DESC);
+            "#,
+            r#"
+            CREATE TABLE IF NOT EXISTS integrations (
+                id TEXT PRIMARY KEY,
+                connected INTEGER NOT NULL DEFAULT 0,
+                config_json TEXT NOT NULL DEFAULT '{}',
+                updated_at INTEGER NOT NULL
+            );
             "#,
             r#"
             CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF subject, body_text ON messages BEGIN
@@ -1022,6 +1031,58 @@ impl MailStore {
         self.storage_stats().await
     }
 
+    /// Lists persisted third-party integration settings.
+    pub async fn list_integrations(&self) -> MailResult<Vec<IntegrationRecord>> {
+        let rows = sqlx::query(
+            "SELECT id, connected, config_json, updated_at FROM integrations ORDER BY id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|r| row_to_integration(&r)).collect())
+    }
+
+    pub async fn get_integration(&self, id: &str) -> MailResult<Option<IntegrationRecord>> {
+        let row = sqlx::query(
+            "SELECT id, connected, config_json, updated_at FROM integrations WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| row_to_integration(&r)))
+    }
+
+    pub async fn save_integration(
+        &self,
+        id: &str,
+        connected: bool,
+        config: &serde_json::Value,
+    ) -> MailResult<IntegrationRecord> {
+        let now = Utc::now().timestamp();
+        let config_json = serde_json::to_string(config)?;
+        sqlx::query(
+            r#"
+            INSERT INTO integrations (id, connected, config_json, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                connected = excluded.connected,
+                config_json = excluded.config_json,
+                updated_at = excluded.updated_at
+            "#,
+        )
+        .bind(id)
+        .bind(if connected { 1i64 } else { 0i64 })
+        .bind(&config_json)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(IntegrationRecord {
+            id: id.to_string(),
+            connected,
+            config: config.clone(),
+            updated_at: now,
+        })
+    }
+
     /// Looks up a message by its RFC Message-ID header within an account.
     pub async fn find_message_by_header(
         &self,
@@ -1448,6 +1509,17 @@ impl MailStore {
     }
 }
 
+fn row_to_integration(r: &sqlx::sqlite::SqliteRow) -> IntegrationRecord {
+    let raw: String = r.get("config_json");
+    let config = serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+    IntegrationRecord {
+        id: r.get("id"),
+        connected: r.get::<i64, _>("connected") != 0,
+        config,
+        updated_at: r.get("updated_at"),
+    }
+}
+
 fn row_to_account(r: &sqlx::sqlite::SqliteRow) -> Account {
     Account {
         id: r.get("id"),
@@ -1641,6 +1713,35 @@ impl MailStore {
 mod tests {
     use super::*;
     use crate::models::{NewAttachmentRecord, RuleField, RuleOperator};
+
+    #[tokio::test]
+    async fn test_integration_settings_persist() {
+        let store = MailStore::open_in_memory().await.unwrap();
+        assert!(store.list_integrations().await.unwrap().is_empty());
+
+        let config = serde_json::json!({ "webhook_url": "https://hooks.slack.com/services/test" });
+        let saved = store
+            .save_integration("slack", true, &config)
+            .await
+            .unwrap();
+        assert!(saved.connected);
+
+        let list = store.list_integrations().await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "slack");
+        assert_eq!(
+            list[0].config["webhook_url"],
+            "https://hooks.slack.com/services/test"
+        );
+
+        store
+            .save_integration("slack", false, &config)
+            .await
+            .unwrap();
+        let rec = store.get_integration("slack").await.unwrap().unwrap();
+        assert!(!rec.connected);
+        assert_eq!(rec.config["webhook_url"], config["webhook_url"]);
+    }
 
     #[tokio::test]
     async fn test_account_folders_messages_and_fts_search() {

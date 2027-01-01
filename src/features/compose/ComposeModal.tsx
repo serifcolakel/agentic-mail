@@ -9,6 +9,7 @@ import {
   Link2,
   List,
   ListOrdered,
+  Loader2,
   Mail,
   Maximize2,
   Minimize2,
@@ -27,7 +28,10 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
+import { BrandIcon } from "../../components/BrandIcon";
 import { Tooltip } from "../../components/Tooltip";
+import { useModalLayer } from "../../lib/modalLayer";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { useMailStore } from "../../store/useMailStore";
 import type { ComposeAttachment, Contact } from "../../types";
@@ -239,8 +243,28 @@ function RecipientChips({
 }
 
 export function ComposeModal() {
-  const { compose, activeAccountId, closeCompose, loadAccountData, createScheduled, signature } =
-    useMailStore();
+  const {
+    compose,
+    activeAccountId,
+    closeCompose,
+    loadAccountData,
+    createScheduled,
+    signature,
+    integrations,
+    runIntegrationAction,
+  } = useMailStore(
+    useShallow((s) => ({
+      compose: s.compose,
+      activeAccountId: s.activeAccountId,
+      closeCompose: s.closeCompose,
+      loadAccountData: s.loadAccountData,
+      createScheduled: s.createScheduled,
+      signature: s.signature,
+      integrations: s.integrations,
+      runIntegrationAction: s.runIntegrationAction,
+    })),
+  );
+  const composeLayer = useModalLayer("compose", compose.open);
 
   const [to, setTo] = useState<string[]>([]);
   const [cc, setCc] = useState<string[]>([]);
@@ -256,6 +280,7 @@ export function ComposeModal() {
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleAt, setScheduleAt] = useState("");
   const [sending, setSending] = useState(false);
+  const [zoomBusy, setZoomBusy] = useState(false);
   const [attachments, setAttachments] = useState<ComposeAttachment[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const subjectRef = useRef<HTMLInputElement>(null);
@@ -263,6 +288,7 @@ export function ComposeModal() {
 
   const [templates, setTemplates] = useState<Template[]>(loadTemplates);
   const [showTemplates, setShowTemplates] = useState(false);
+  const templatesLayer = useModalLayer("compose-templates", showTemplates);
   const [newTplLabel, setNewTplLabel] = useState("");
   const [newTplText, setNewTplText] = useState("");
 
@@ -449,6 +475,31 @@ export function ComposeModal() {
     }
   };
 
+  const zoomConnected = integrations.some((it) => it.id === "zoom" && it.connected);
+
+  const handleInsertZoomLink = async () => {
+    if (zoomBusy) return;
+    setZoomBusy(true);
+    try {
+      const result = await runIntegrationAction("zoom", "create_meeting", {
+        topic: subject.trim() || "VeloxMail meeting",
+      });
+      if (!result.url) {
+        toast.error("Zoom did not return a join link");
+        return;
+      }
+      const html = `<p>Join Zoom Meeting: <a href="${escapeHtml(result.url)}">${escapeHtml(result.url)}</a></p>`;
+      editorRef.current?.focus();
+      document.execCommand("insertHTML", false, html);
+      if (editorRef.current) setBodyHtml(editorRef.current.innerHTML);
+      toast.success("Zoom link inserted");
+    } catch (err) {
+      toast.error(`Could not create Zoom meeting: ${err}`);
+    } finally {
+      setZoomBusy(false);
+    }
+  };
+
   const handleSaveDraft = async () => {
     if (!activeAccountId) return;
     try {
@@ -503,7 +554,11 @@ export function ComposeModal() {
 
   if (minimized) {
     return (
-      <div className="fixed bottom-4 right-5 z-50 glass-float rounded-xl pl-2.5 pr-1.5 py-2 flex items-center gap-3">
+      <div
+        style={{ zIndex: composeLayer.zIndex + 1 }}
+        onPointerDownCapture={composeLayer.raise}
+        className="fixed bottom-4 right-5 glass-float rounded-xl pl-2.5 pr-1.5 py-2 flex items-center gap-3"
+      >
         <span className="w-8 h-8 rounded-full bg-[var(--espresso)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
           <Mail className="w-4 h-4" />
         </span>
@@ -548,10 +603,13 @@ export function ComposeModal() {
     <>
       <div
         aria-hidden="true"
-        className="fixed inset-0 z-40 bg-black/20 backdrop-blur-sm pointer-events-none"
+        style={{ zIndex: composeLayer.zIndex }}
+        className="fixed inset-0 bg-black/20 backdrop-blur-sm pointer-events-none"
       />
       <div
-        className={`fixed bottom-5 right-5 z-50 glass-float rounded-2xl flex flex-col overflow-hidden shadow-2xl transition-all ${
+        style={{ zIndex: composeLayer.zIndex + 1 }}
+        onPointerDownCapture={composeLayer.raise}
+        className={`fixed bottom-5 right-5 glass-float rounded-2xl flex flex-col overflow-hidden shadow-2xl transition-all ${
           expanded ? "w-[860px] max-w-[95vw] h-[82vh]" : "w-[560px] max-w-[94vw]"
         }`}
       >
@@ -823,6 +881,20 @@ export function ComposeModal() {
             >
               <Save className="w-3.5 h-3.5" /> Save Draft
             </button>
+            {zoomConnected && (
+              <button
+                onClick={() => void handleInsertZoomLink()}
+                disabled={zoomBusy}
+                className="px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--border-ring)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {zoomBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <BrandIcon id="zoom" size={14} />
+                )}
+                Zoom link
+              </button>
+            )}
           </div>
           <div className="relative flex items-center gap-1.5">
             {scheduleOpen && (
@@ -875,7 +947,9 @@ export function ComposeModal() {
       {showTemplates &&
         createPortal(
           <div
-            className="fixed inset-0 z-[70] bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
+            style={{ zIndex: templatesLayer.zIndex }}
+            onPointerDownCapture={templatesLayer.raise}
+            className="fixed inset-0 bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setShowTemplates(false)}
           >
             <div

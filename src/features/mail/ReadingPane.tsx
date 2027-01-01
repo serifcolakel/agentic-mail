@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Clock,
   Forward,
+  Loader2,
   Mail,
   MailOpen,
   MessageSquare,
@@ -15,7 +16,10 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { AppLogo } from "../../components/AppLogo";
+import { BrandIcon } from "../../components/BrandIcon";
+import { AiActionsMenu } from "../../components/MailAiActions";
 import { Tooltip } from "../../components/Tooltip";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { useMailStore } from "../../store/useMailStore";
@@ -40,10 +44,50 @@ export function ReadingPane() {
     openCompose,
     openMessage,
     loadAccountData,
-  } = useMailStore();
+    integrations,
+    runIntegrationAction,
+  } = useMailStore(
+    useShallow((s) => ({
+      activeMessage: s.activeMessage,
+      markRead: s.markRead,
+      toggleStar: s.toggleStar,
+      archiveMessages: s.archiveMessages,
+      deleteMessages: s.deleteMessages,
+      snoozeMessage: s.snoozeMessage,
+      openCompose: s.openCompose,
+      openMessage: s.openMessage,
+      loadAccountData: s.loadAccountData,
+      integrations: s.integrations,
+      runIntegrationAction: s.runIntegrationAction,
+    })),
+  );
 
   const [draftBusy, setDraftBusy] = useState(false);
+  const [integrationBusy, setIntegrationBusy] = useState<string | null>(null);
   const isAiDraft = activeMessage?.labels?.includes("ai-draft") ?? false;
+
+  const handleIntegrationAction = async (integrationId: string, action: string) => {
+    if (!activeMessage || integrationBusy) return;
+    setIntegrationBusy(integrationId);
+    try {
+      const result = await runIntegrationAction(integrationId, action, {
+        message_id: activeMessage.id,
+      });
+      const url = result.url;
+      toast.success(result.message, {
+        action: url
+          ? {
+              label: "Open",
+              onClick: () => void tauriMailClient.openExternalUrl(url),
+            }
+          : undefined,
+      });
+    } catch (err) {
+      toast.error(`Action failed: ${err}`);
+    } finally {
+      setIntegrationBusy(null);
+    }
+  };
 
   const handleSendAiDraft = async () => {
     if (!activeMessage || draftBusy) return;
@@ -216,6 +260,7 @@ export function ReadingPane() {
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
+            <AiActionsMenu messageId={activeMessage.id} detail={activeMessage} />
             <button
               onClick={() => openCompose({ replyTo: activeMessage })}
               className="px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--espresso)] flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
@@ -244,6 +289,33 @@ export function ReadingPane() {
                 </button>
               </Tooltip>
             ))}
+            {integrations
+              .filter((it) => it.connected && ["notion", "linear", "github"].includes(it.id))
+              .map((it) => {
+                const action = it.id === "notion" ? "save_message" : "create_issue";
+                const label =
+                  it.id === "notion"
+                    ? "Save to Notion"
+                    : it.id === "linear"
+                      ? "Create Linear issue"
+                      : "Create GitHub issue";
+                return (
+                  <Tooltip key={it.id} label={label} side="top">
+                    <button
+                      onClick={() => void handleIntegrationAction(it.id, action)}
+                      disabled={integrationBusy === it.id}
+                      className="px-2.5 py-1 rounded-xl text-xs bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--espresso)] flex items-center gap-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                    >
+                      {integrationBusy === it.id ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <BrandIcon id={it.id} size={14} />
+                      )}
+                      {label}
+                    </button>
+                  </Tooltip>
+                );
+              })}
           </div>
         </div>
 

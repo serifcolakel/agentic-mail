@@ -8,6 +8,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useAgentStore } from "../../store/agentStore";
 import { useMailStore } from "../../store/useMailStore";
 import { tauriMailClient } from "../../providers/TauriMailClient";
@@ -21,7 +22,16 @@ function statusLabel(agent: AgentInfo) {
 
 function AgentCard({ agent }: { agent: AgentInfo }) {
   const { installing, selectedAgentId, selectAgent, checkAgent, installAgent, openChat } =
-    useAgentStore();
+    useAgentStore(
+      useShallow((s) => ({
+        installing: s.installing,
+        selectedAgentId: s.selectedAgentId,
+        selectAgent: s.selectAgent,
+        checkAgent: s.checkAgent,
+        installAgent: s.installAgent,
+        openChat: s.openChat,
+      })),
+    );
   const busy = installing[agent.id] === true;
   const isSelected = selectedAgentId === agent.id;
   const canAutoInstall = agent.install_method === "npm";
@@ -129,7 +139,14 @@ function AgentCard({ agent }: { agent: AgentInfo }) {
 }
 
 export function AgentsSettings() {
-  const { agents, loadingAgents, agentsError, loadAgents } = useAgentStore();
+  const { agents, loadingAgents, agentsError, loadAgents } = useAgentStore(
+    useShallow((s) => ({
+      agents: s.agents,
+      loadingAgents: s.loadingAgents,
+      agentsError: s.agentsError,
+      loadAgents: s.loadAgents,
+    })),
+  );
   const [audit, setAudit] = useState<AgentAuditEntry[]>([]);
   const agentActivity = useMailStore((s) => s.agentActivity);
 

@@ -37,3 +37,4 @@ async-imap = { version = "0.10", default-features = false, features = ["runtime-
 tokio-rustls = { version = "0.26", features = ["ring"] }
 rustls-pki-types = "1.10"
 webpki-roots = "1.0.12"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "form", "query"] }

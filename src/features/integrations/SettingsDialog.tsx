@@ -1,21 +1,16 @@
 import {
   Bell,
   Bot,
-  CalendarDays,
   Check,
-  CheckCircle2,
   ExternalLink,
   Eye,
   EyeOff,
   Filter,
-  GitBranch,
   HardDrive,
   Keyboard,
   LayoutList,
-  ListChecks,
   Loader2,
   MailPlus,
-  MessageSquare,
   Moon,
   Palette,
   PenLine,
@@ -24,23 +19,24 @@ import {
   Settings,
   ShieldAlert,
   Sparkles,
-  StickyNote,
   Sun,
   Trash2,
-  Video,
-  Webhook,
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
+import { BrandIcon, providerForAccount, providerLabel } from "../../components/BrandIcon";
 import { Combobox } from "../../components/Combobox";
 import { Tooltip } from "../../components/Tooltip";
+import { useModalLayer } from "../../lib/modalLayer";
 import { useAgentStore } from "../../store/agentStore";
 import { AgentsSettings } from "../agent/AgentsSettings";
 import { PALETTES } from "../../lib/palette";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { type SettingsTab, useMailStore } from "../../store/useMailStore";
 import type {
+  IntegrationItem,
   RuleAction,
   RuleField,
   RuleOperator,
@@ -132,31 +128,106 @@ const PROVIDER_PRESETS: {
   },
 ];
 
-const PROVIDER_META: Record<ProviderPresetId, { badge: string; color: string }> = {
-  gmail: { badge: "G", color: "#EA4335" },
-  outlook: { badge: "O", color: "#0A66C2" },
-  icloud: { badge: "iC", color: "#3B82F6" },
-  yahoo: { badge: "Y", color: "#6001D2" },
-  custom: { badge: "IM", color: "#A47C5B" },
-  demo: { badge: "D", color: "#4E7A5B" },
-};
-
-const INTEGRATION_META: Record<string, { icon: ReactNode; color: string }> = {
-  gcal: { icon: <CalendarDays className="w-4 h-4" />, color: "#4285F4" },
-  gdrive: { icon: <HardDrive className="w-4 h-4" />, color: "#34A853" },
-  slack: { icon: <MessageSquare className="w-4 h-4" />, color: "#611F69" },
-  notion: { icon: <StickyNote className="w-4 h-4" />, color: "#5A4636" },
-  linear: { icon: <ListChecks className="w-4 h-4" />, color: "#5E6AD2" },
-  github: { icon: <GitBranch className="w-4 h-4" />, color: "#24292F" },
-  zoom: { icon: <Video className="w-4 h-4" />, color: "#2D8CFF" },
-  webhook: { icon: <Webhook className="w-4 h-4" />, color: "#A47C5B" },
-};
-
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return (name.slice(0, 2) || "?").toUpperCase();
+interface IntegrationFieldDef {
+  key: string;
+  label: string;
+  placeholder: string;
+  secret?: boolean;
 }
+
+interface IntegrationFormDef {
+  hint: string;
+  docsUrl?: string;
+  fields: IntegrationFieldDef[];
+}
+
+const INTEGRATION_FORMS: Record<string, IntegrationFormDef> = {
+  gcal: {
+    hint: "Provide a Google OAuth access token, or a refresh token with your OAuth client ID and secret. Tokens are stored locally on this device.",
+    docsUrl: "https://console.cloud.google.com/apis/credentials",
+    fields: [
+      { key: "access_token", label: "Access token", placeholder: "ya29...", secret: true },
+      { key: "refresh_token", label: "Refresh token", placeholder: "1//...", secret: true },
+      { key: "client_id", label: "Client ID", placeholder: "xxx.apps.googleusercontent.com" },
+      { key: "client_secret", label: "Client secret", placeholder: "GOCSPX-...", secret: true },
+    ],
+  },
+  gdrive: {
+    hint: "Provide a Google OAuth access token, or a refresh token with your OAuth client ID and secret. Tokens are stored locally on this device.",
+    docsUrl: "https://console.cloud.google.com/apis/credentials",
+    fields: [
+      { key: "access_token", label: "Access token", placeholder: "ya29...", secret: true },
+      { key: "refresh_token", label: "Refresh token", placeholder: "1//...", secret: true },
+      { key: "client_id", label: "Client ID", placeholder: "xxx.apps.googleusercontent.com" },
+      { key: "client_secret", label: "Client secret", placeholder: "GOCSPX-...", secret: true },
+    ],
+  },
+  slack: {
+    hint: "Create an Incoming Webhook in your Slack app and paste its URL. New mail alerts will be posted to that channel.",
+    docsUrl: "https://api.slack.com/messaging/webhooks",
+    fields: [
+      {
+        key: "webhook_url",
+        label: "Incoming Webhook URL",
+        placeholder: "https://hooks.slack.com/services/...",
+        secret: true,
+      },
+    ],
+  },
+  notion: {
+    hint: 'Use a Notion internal integration token with access to the target database. The database ID is in the database URL; the title property defaults to "Name".',
+    docsUrl: "https://www.notion.so/my-integrations",
+    fields: [
+      { key: "token", label: "Integration token", placeholder: "ntn_...", secret: true },
+      { key: "database_id", label: "Database ID", placeholder: "32-char database id" },
+      { key: "title_property", label: "Title property (optional)", placeholder: "Name" },
+    ],
+  },
+  linear: {
+    hint: "Create a personal API key in Linear Settings → API and pick the team ID (or team key) where issues should be created.",
+    docsUrl: "https://linear.app/settings/api",
+    fields: [
+      { key: "api_key", label: "API key", placeholder: "lin_api_...", secret: true },
+      { key: "team_id", label: "Team ID", placeholder: "Team UUID" },
+    ],
+  },
+  github: {
+    hint: "Use a GitHub fine-grained or classic token with repo issues write access, and the target repository as owner/repo.",
+    docsUrl: "https://github.com/settings/tokens",
+    fields: [
+      { key: "token", label: "Personal access token", placeholder: "ghp_...", secret: true },
+      { key: "repo", label: "Repository", placeholder: "owner/repo" },
+    ],
+  },
+  zoom: {
+    hint: "Use a Zoom Server-to-Server OAuth app (account ID + client ID/secret), or paste an access token directly.",
+    docsUrl: "https://marketplace.zoom.us/develop/create",
+    fields: [
+      {
+        key: "access_token",
+        label: "Access token (optional)",
+        placeholder: "eyJ...",
+        secret: true,
+      },
+      { key: "account_id", label: "Account ID", placeholder: "Account ID" },
+      { key: "client_id", label: "Client ID", placeholder: "Client ID" },
+      { key: "client_secret", label: "Client secret", placeholder: "Client secret", secret: true },
+    ],
+  },
+  webhook: {
+    hint: "VeloxMail will POST matching mail events as JSON to this URL. Add a secret to sign requests with the X-VeloxMail-Secret header; optionally filter event types with a comma-separated list (new_message, rule_executed).",
+    fields: [
+      { key: "url", label: "Endpoint URL", placeholder: "https://example.com/veloxmail" },
+      {
+        key: "secret",
+        label: "Secret header (optional)",
+        placeholder: "shared secret",
+        secret: true,
+      },
+      { key: "events", label: "Events (optional)", placeholder: "new_message,rule_executed" },
+    ],
+  },
+};
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes < 0) return "0 B";
@@ -241,20 +312,54 @@ export function SettingsDialog() {
     rules,
     refreshRules,
     integrations,
-    toggleIntegration,
+    loadIntegrations,
+    saveIntegration,
+    testIntegration,
     theme,
     density,
     palette,
     desktopNotifications,
+    mailToasts,
     signature,
     setTheme,
     setDensity,
     setPalette,
     setDesktopNotifications,
+    setMailToasts,
     setSignature,
     agentConfig,
     loadAccountData,
-  } = useMailStore();
+  } = useMailStore(
+    useShallow((s) => ({
+      settingsModal: s.settingsModal,
+      closeSettings: s.closeSettings,
+      openSettings: s.openSettings,
+      accounts: s.accounts,
+      activeAccountId: s.activeAccountId,
+      folders: s.folders,
+      rules: s.rules,
+      refreshRules: s.refreshRules,
+      integrations: s.integrations,
+      loadIntegrations: s.loadIntegrations,
+      saveIntegration: s.saveIntegration,
+      testIntegration: s.testIntegration,
+      theme: s.theme,
+      density: s.density,
+      palette: s.palette,
+      desktopNotifications: s.desktopNotifications,
+      mailToasts: s.mailToasts,
+      signature: s.signature,
+      setTheme: s.setTheme,
+      setDensity: s.setDensity,
+      setPalette: s.setPalette,
+      setDesktopNotifications: s.setDesktopNotifications,
+      setMailToasts: s.setMailToasts,
+      setSignature: s.setSignature,
+      agentConfig: s.agentConfig,
+      loadAccountData: s.loadAccountData,
+    })),
+  );
+  const { zIndex, raise } = useModalLayer("settings", settingsModal.open);
 
   // Account form state
   const [presetId, setPresetId] = useState<ProviderPresetId>("gmail");
@@ -272,8 +377,16 @@ export function SettingsDialog() {
   const [ruleAction, setRuleAction] = useState("move_to_folder");
   const [ruleFolder, setRuleFolder] = useState("");
 
-  // Integration OAuth preview
-  const [oauthTarget, setOauthTarget] = useState<string | null>(null);
+  // Integration config editor
+  const [editingIntegration, setEditingIntegration] = useState<string | null>(null);
+  const [integrationDraft, setIntegrationDraft] = useState<Record<string, string>>({});
+  const [integrationBusy, setIntegrationBusy] = useState<"test" | "save" | null>(null);
+
+  useEffect(() => {
+    if (settingsModal.open && settingsModal.tab === "integrations") {
+      void loadIntegrations();
+    }
+  }, [settingsModal.open, settingsModal.tab, loadIntegrations]);
 
   // Agent config draft
   const [agentDraft, setAgentDraft] = useState<SystemPromptConfig | null>(null);
@@ -281,8 +394,16 @@ export function SettingsDialog() {
   const loadAgents = useAgentStore((s) => s.loadAgents);
 
   useEffect(() => {
-    if (settingsModal.open && settingsModal.tab === "agent") void loadAgents();
-  }, [settingsModal.open, settingsModal.tab, loadAgents]);
+    if (!settingsModal.open || settingsModal.tab !== "agent") return;
+    setAgentDraft(null);
+    void loadAgents();
+    if (!agentConfig) {
+      tauriMailClient
+        .getAgentConfig()
+        .then((cfg) => useMailStore.setState({ agentConfig: cfg }))
+        .catch(() => {});
+    }
+  }, [settingsModal.open, settingsModal.tab, loadAgents, agentConfig]);
 
   // Account form UX
   const [showPass, setShowPass] = useState(false);
@@ -322,6 +443,10 @@ export function SettingsDialog() {
 
   const preset = PROVIDER_PRESETS.find((p) => p.id === presetId) ?? PROVIDER_PRESETS[0];
   const activeAgent = agentDraft ?? agentConfig;
+  const editingItem = editingIntegration
+    ? (integrations.find((it) => it.id === editingIntegration) ?? null)
+    : null;
+  const editingForm = editingIntegration ? INTEGRATION_FORMS[editingIntegration] : undefined;
 
   const navItems: { id: SettingsTab; label: string; icon: ReactNode }[] = [
     { id: "accounts", label: "Mail Accounts", icon: <MailPlus className="w-4 h-4" /> },
@@ -357,6 +482,52 @@ export function SettingsDialog() {
       );
     } catch (err) {
       toast.error(`Could not send notification: ${err}`);
+    }
+  };
+
+  const startIntegrationEdit = (it: IntegrationItem) => {
+    setEditingIntegration(it.id);
+    setIntegrationDraft({ ...it.config });
+  };
+
+  const handleTestIntegration = async (id: string) => {
+    setIntegrationBusy("test");
+    try {
+      const result = await testIntegration(id, integrationDraft);
+      if (result.ok) toast.success(result.message);
+      else toast.error(result.message);
+    } catch (err) {
+      toast.error(`Connection test failed: ${err}`);
+    } finally {
+      setIntegrationBusy(null);
+    }
+  };
+
+  const handleSaveIntegration = async (it: IntegrationItem) => {
+    setIntegrationBusy("save");
+    try {
+      const result = await testIntegration(it.id, integrationDraft);
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      await saveIntegration(it.id, true, integrationDraft);
+      toast.success(result.message);
+      setEditingIntegration(null);
+    } catch (err) {
+      toast.error(`Could not save ${it.name}: ${err}`);
+    } finally {
+      setIntegrationBusy(null);
+    }
+  };
+
+  const handleDisconnectIntegration = async (it: IntegrationItem) => {
+    try {
+      await saveIntegration(it.id, false, it.config);
+      if (editingIntegration === it.id) setEditingIntegration(null);
+      toast.success(`${it.name} disconnected`);
+    } catch (err) {
+      toast.error(`Could not disconnect ${it.name}: ${err}`);
     }
   };
 
@@ -414,9 +585,7 @@ export function SettingsDialog() {
       closeSettings();
       await loadAccountData();
       toast.success(`Connected ${acc.email}`);
-      if (acc.kind === "imap_smtp") {
-        tauriMailClient.syncAccount(acc.id).catch((e) => toast.error(`Sync failed: ${e}`));
-      }
+      // The backend already spawns the watcher + full sync on account creation.
     } catch (err) {
       toast.error(`Failed to add account: ${err}`);
     } finally {
@@ -455,7 +624,9 @@ export function SettingsDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
+      style={{ zIndex }}
+      onPointerDownCapture={raise}
+      className="fixed inset-0 bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={closeSettings}
     >
       <div
@@ -518,8 +689,8 @@ export function SettingsDialog() {
                               : "border-[var(--border-ring)] bg-[var(--bg-surface-strong)]"
                           }`}
                         >
-                          <span className="w-9 h-9 rounded-full bg-[var(--latte)] text-[var(--espresso)] text-[11px] font-semibold flex items-center justify-center shrink-0">
-                            {initialsOf(a.name)}
+                          <span className="w-9 h-9 rounded-full bg-white border border-black/5 shadow-sm flex items-center justify-center shrink-0">
+                            <BrandIcon id={providerForAccount(a)} size={20} />
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
@@ -536,8 +707,8 @@ export function SettingsDialog() {
                               {a.email}
                             </div>
                           </div>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--sand)] text-[var(--espresso)] uppercase tracking-wide shrink-0">
-                            {a.kind === "demo" ? "Demo" : "IMAP"}
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--sand)] text-[var(--espresso)] shrink-0">
+                            {providerLabel(providerForAccount(a))}
                           </span>
                           <button
                             onClick={() => handleRemoveAccount(a.id, a.email)}
@@ -565,7 +736,6 @@ export function SettingsDialog() {
 
                   <div className="grid grid-cols-3 gap-2">
                     {PROVIDER_PRESETS.map((p) => {
-                      const meta = PROVIDER_META[p.id];
                       const selected = presetId === p.id;
                       return (
                         <button
@@ -577,11 +747,8 @@ export function SettingsDialog() {
                               : "bg-[var(--bg-surface-strong)] border-[var(--border-ring)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                           }`}
                         >
-                          <span
-                            className="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-bold shrink-0"
-                            style={{ color: meta.color, backgroundColor: `${meta.color}1A` }}
-                          >
-                            {meta.badge}
+                          <span className="w-7 h-7 rounded-lg bg-white border border-black/5 shadow-sm flex items-center justify-center shrink-0">
+                            <BrandIcon id={p.id} size={18} />
                           </span>
                           <span className="truncate">{p.label}</span>
                           {selected && (
@@ -721,76 +888,63 @@ export function SettingsDialog() {
                 </p>
 
                 <div className="grid grid-cols-2 gap-3">
-                  {integrations.map((it) => {
-                    const meta = INTEGRATION_META[it.id] ?? {
-                      icon: <Plug className="w-4 h-4" />,
-                      color: "#A47C5B",
-                    };
-                    return (
-                      <div
-                        key={it.id}
-                        className="rounded-2xl p-3.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] flex flex-col gap-3 hover:border-[var(--mocha)]/40 transition-colors"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                              style={{ color: meta.color, backgroundColor: `${meta.color}1A` }}
-                            >
-                              {meta.icon}
-                            </span>
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-[var(--espresso)] truncate">
-                                {it.name}
-                              </div>
-                              <div className="flex items-center gap-1.5 mt-0.5">
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full ${
-                                    it.connected ? "bg-[var(--success)]" : "bg-[var(--text-muted)]"
-                                  }`}
-                                />
-                                <span className="text-[10px] text-[var(--text-muted)]">
-                                  {it.connected ? "Connected" : "Not connected"}
-                                </span>
-                              </div>
+                  {integrations.map((it) => (
+                    <div
+                      key={it.id}
+                      className="rounded-2xl p-3.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] flex flex-col gap-3 hover:border-[var(--mocha)]/40 transition-colors"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-9 h-9 rounded-xl bg-white border border-black/5 shadow-sm flex items-center justify-center shrink-0">
+                            <BrandIcon id={it.id} size={20} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--espresso)] truncate">
+                              {it.name}
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  it.connected ? "bg-[var(--success)]" : "bg-[var(--text-muted)]"
+                                }`}
+                              />
+                              <span className="text-[10px] text-[var(--text-muted)]">
+                                {it.connected ? "Connected" : "Not connected"}
+                              </span>
                             </div>
                           </div>
-                          <Toggle
-                            checked={it.connected}
-                            onChange={() => {
-                              if (it.connected) {
-                                toggleIntegration(it.id);
-                              } else {
-                                setOauthTarget(it.id);
-                              }
-                            }}
-                          />
                         </div>
+                        <Toggle
+                          checked={it.connected}
+                          onChange={() => {
+                            if (it.connected) void handleDisconnectIntegration(it);
+                            else startIntegrationEdit(it);
+                          }}
+                        />
+                      </div>
 
-                        <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed line-clamp-2">
-                          {it.description}
-                        </p>
+                      <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed line-clamp-2">
+                        {it.description}
+                      </p>
 
-                        <div className="flex flex-wrap gap-1">
-                          {it.scopes.map((s) => (
-                            <span
-                              key={s}
-                              className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-[var(--sand)]/70 text-[var(--espresso)] font-mono"
-                            >
-                              {s}
-                            </span>
-                          ))}
-                        </div>
+                      <div className="flex flex-wrap gap-1">
+                        {it.scopes.map((scope) => (
+                          <span
+                            key={scope}
+                            className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-[var(--sand)]/70 text-[var(--espresso)] font-mono"
+                          >
+                            {scope}
+                          </span>
+                        ))}
+                      </div>
 
+                      <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => {
-                            if (it.connected) {
-                              toggleIntegration(it.id);
-                            } else {
-                              setOauthTarget(it.id);
-                            }
+                            if (it.connected) void handleDisconnectIntegration(it);
+                            else startIntegrationEdit(it);
                           }}
-                          className={`w-full py-1.5 rounded-xl text-[11.5px] font-medium transition-colors ${
+                          className={`flex-1 py-1.5 rounded-xl text-[11.5px] font-medium transition-colors ${
                             it.connected
                               ? "border border-[var(--border-ring)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                               : "bg-[var(--espresso)] text-[var(--accent-fg)] hover:opacity-95"
@@ -798,35 +952,107 @@ export function SettingsDialog() {
                         >
                           {it.connected ? "Disconnect" : "Connect"}
                         </button>
+                        {it.connected && (
+                          <button
+                            onClick={() => startIntegrationEdit(it)}
+                            className="px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium border border-[var(--border-ring)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                          >
+                            Configure
+                          </button>
+                        )}
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
 
-                {oauthTarget && (
-                  <div className="rounded-xl p-3 bg-[var(--sand)] border border-[var(--accent)] flex items-center justify-between gap-3">
-                    <div className="text-[11.5px] text-[var(--espresso)] flex items-center gap-2 min-w-0">
-                      <CheckCircle2 className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                      <span className="truncate">
-                        Authorize VeloxMail scopes for{" "}
-                        <strong>{integrations.find((x) => x.id === oauthTarget)?.name}</strong>?
-                      </span>
+                {editingItem && editingForm && (
+                  <div className="rounded-2xl p-3.5 bg-[var(--bg-selected)] border border-[var(--accent)]/50 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-white border border-black/5 shadow-sm flex items-center justify-center shrink-0">
+                          <BrandIcon id={editingItem.id} size={18} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[var(--espresso)]">
+                            {editingItem.name}
+                          </div>
+                          <div className="text-[10.5px] text-[var(--text-secondary)]">
+                            Credentials are stored locally on this device
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {editingForm.docsUrl && (
+                          <button
+                            onClick={() =>
+                              void tauriMailClient.openExternalUrl(editingForm.docsUrl as string)
+                            }
+                            className="px-2.5 py-1 rounded-lg text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] flex items-center gap-1"
+                          >
+                            <ExternalLink className="w-3 h-3" /> Docs
+                          </button>
+                        )}
+                        <button
+                          onClick={() => setEditingIntegration(null)}
+                          aria-label="Close integration setup"
+                          className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex gap-2 shrink-0">
+
+                    <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                      {editingForm.hint}
+                    </p>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {editingForm.fields.map((field) => (
+                        <label key={field.key} className="flex flex-col gap-1 min-w-0">
+                          <span className="text-[10.5px] font-medium text-[var(--text-secondary)]">
+                            {field.label}
+                          </span>
+                          <input
+                            type={field.secret ? "password" : "text"}
+                            value={integrationDraft[field.key] ?? ""}
+                            onChange={(e) =>
+                              setIntegrationDraft((prev) => ({
+                                ...prev,
+                                [field.key]: e.target.value,
+                              }))
+                            }
+                            placeholder={field.placeholder}
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            className="rounded-xl px-2.5 py-1.5 text-xs bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--mocha)] min-w-0"
+                          />
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center justify-end gap-1.5">
                       <button
-                        onClick={() => setOauthTarget(null)}
-                        className="px-2.5 py-1 rounded-lg text-xs hover:bg-[var(--bg-hover)]"
+                        onClick={() => setEditingIntegration(null)}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                       >
                         Cancel
                       </button>
                       <button
-                        onClick={() => {
-                          toggleIntegration(oauthTarget);
-                          setOauthTarget(null);
-                        }}
-                        className="px-3 py-1 rounded-lg text-xs bg-[var(--espresso)] text-[var(--accent-fg)] font-medium"
+                        onClick={() => void handleTestIntegration(editingItem.id)}
+                        disabled={integrationBusy !== null}
+                        className="px-3 py-1.5 rounded-xl text-[11px] font-medium border border-[var(--border-ring)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 disabled:opacity-50"
                       >
-                        Approve
+                        {integrationBusy === "test" && <Loader2 className="w-3 h-3 animate-spin" />}
+                        Test connection
+                      </button>
+                      <button
+                        onClick={() => void handleSaveIntegration(editingItem)}
+                        disabled={integrationBusy !== null}
+                        className="px-3 py-1.5 rounded-xl text-[11px] font-medium bg-[var(--espresso)] text-[var(--accent-fg)] hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {integrationBusy === "save" && <Loader2 className="w-3 h-3 animate-spin" />}
+                        Save &amp; Connect
                       </button>
                     </div>
                   </div>
@@ -1118,9 +1344,18 @@ export function SettingsDialog() {
                     </label>
                     <button
                       onClick={async () => {
-                        await tauriMailClient.updateAgentConfig(activeAgent);
-                        useMailStore.setState({ agentConfig: activeAgent });
-                        toast.success("Agentic Harness config saved");
+                        if (activeAgent.enabled && !activeAgent.agent_id?.trim()) {
+                          toast.error("Select an ACP agent before enabling auto-reply");
+                          return;
+                        }
+                        try {
+                          const saved = await tauriMailClient.updateAgentConfig(activeAgent);
+                          useMailStore.setState({ agentConfig: saved });
+                          setAgentDraft(null);
+                          toast.success("Agentic Harness config saved");
+                        } catch (err) {
+                          toast.error(`Could not save auto-reply config: ${err}`);
+                        }
                       }}
                       className="px-4 py-2 rounded-xl bg-[var(--espresso)] text-[var(--accent-fg)] text-xs font-medium hover:opacity-95"
                     >
@@ -1270,6 +1505,14 @@ export function SettingsDialog() {
                   description="Show a native notification when new mail arrives — even while VeloxMail is hidden in the tray."
                 >
                   <Toggle checked={desktopNotifications} onChange={handleToggleNotifications} />
+                </SettingRow>
+
+                <SettingRow
+                  icon={<Bell className="w-4 h-4" />}
+                  title="In-app mail toasts"
+                  description="Show a toast when new mail arrives. Turn off if native notifications are enough."
+                >
+                  <Toggle checked={mailToasts} onChange={setMailToasts} />
                 </SettingRow>
 
                 <div className="rounded-2xl p-3.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] flex items-center justify-between gap-3">

@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod commands;
+pub mod integrations;
 pub mod state;
 
 use mail_core::MailStore;
@@ -16,6 +17,14 @@ use tracing_subscriber::EnvFilter;
 
 use crate::state::AppState;
 
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Must run before any TLS connection (IMAP/SMTP) is attempted.
@@ -27,7 +36,7 @@ pub fn run() {
         )
         .init();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let data_dir = app
@@ -60,6 +69,11 @@ pub fn run() {
             });
 
             let agent_runtime = std::sync::Arc::new(agent::AgentRuntime::new(data_dir.clone()));
+            let initial_config = agent::load_agent_config(&data_dir);
+            tauri::async_runtime::block_on(async {
+                *agent_runtime.permission_policy.write().await =
+                    initial_config.permission_policy.clone();
+            });
             let acp_harness: std::sync::Arc<dyn mail_agent_api::AutoReplyHarness> =
                 std::sync::Arc::new(agent::AcpAutoReplyHarness::new(
                     app.handle().clone(),
@@ -67,7 +81,14 @@ pub fn run() {
                     bus.clone(),
                     agent_runtime.clone(),
                 ));
-            let state = AppState::new(store, bus, ws_url, agent_runtime, acp_harness.clone());
+            let state = AppState::new(
+                store,
+                bus,
+                ws_url,
+                agent_runtime,
+                acp_harness.clone(),
+                initial_config,
+            );
             let auto_app = app.handle().clone();
             let auto_store = state.store.clone();
             let auto_bus = state.bus.clone();
@@ -75,11 +96,12 @@ pub fn run() {
             app.manage(state);
             agent::spawn_auto_reply_worker(
                 auto_app,
-                auto_store,
-                auto_bus,
+                auto_store.clone(),
+                auto_bus.clone(),
                 auto_registry,
                 acp_harness,
             );
+            integrations::spawn_integration_worker(auto_store, auto_bus);
 
             // Keep running in the background: closing the window hides it to
             // the tray so watchers/scheduler keep syncing and notifying.
@@ -92,12 +114,7 @@ pub fn run() {
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
-                    }
+                    "show" => show_main_window(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -108,11 +125,7 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        let app = tray.app_handle();
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
+                        show_main_window(tray.app_handle());
                     }
                 })
                 .build(app)?;
@@ -138,11 +151,7 @@ pub fn run() {
                         .and_then(|v| v.as_str())
                         .map(|s| s.to_string())
                     {
-                        if let Some(w) = action_handle.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.unminimize();
-                            let _ = w.set_focus();
-                        }
+                        show_main_window(&action_handle);
                         let _ = action_handle.emit_to("main", "open-message", mid);
                     }
                 }
@@ -208,7 +217,26 @@ pub fn run() {
             agent::agent_set_config_option,
             agent::agent_session_stop,
             agent::list_agent_audit,
+            integrations::list_integrations,
+            integrations::save_integration,
+            integrations::test_integration,
+            integrations::run_integration_action,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running VeloxMail");
+        .build(tauri::generate_context!())
+        .expect("error while building VeloxMail");
+
+    app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
+        {
+            // Clicking the Dock icon while the window is hidden in the tray
+            // triggers Reopen (applicationShouldHandleReopen); bring it back.
+            if let tauri::RunEvent::Reopen { .. } = event {
+                show_main_window(app_handle);
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (app_handle, event);
+        }
+    });
 }
