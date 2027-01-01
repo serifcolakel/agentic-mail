@@ -10,7 +10,48 @@ permissions:
   contents: write
 
 jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.release_id }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create or find draft release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          TAG="v${VERSION}"
+          NOTES=$(cat <<EOF
+          ## VeloxMail ${TAG}
+
+          Download the installer for your platform below.
+
+          ### Installers
+          - **macOS (Apple Silicon / Intel):** \`.dmg\` (drag-to-Applications installer)
+          - **Windows:** \`.exe\` (NSIS installer, English / Turkish)
+          - **Linux:** \`.AppImage\` / \`.deb\`
+
+          ### Auto-update
+          Existing installations check GitHub Releases for signed updates and verify them automatically.
+          EOF
+          )
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --draft \
+              --title "VeloxMail ${TAG}" \
+              --target "$GITHUB_SHA" \
+              --notes "$NOTES"
+          fi
+          ID=$(gh release view "$TAG" --json databaseId --jq '.databaseId')
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "release_id=$ID" >> "$GITHUB_OUTPUT"
+
   publish:
+    needs: prepare-release
     permissions:
       contents: write
     strategy:
@@ -64,22 +105,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: v__VERSION__
-          releaseName: "VeloxMail v__VERSION__"
-          releaseBody: |
-            ## VeloxMail v__VERSION__
-
-            Download the installer for your platform below.
-
-            ### Installers
-            - **macOS (Apple Silicon / Intel):** `.dmg` (drag-to-Applications installer)
-            - **Windows:** `.exe` (NSIS installer, English / Turkish)
-            - **Linux:** `.AppImage` / `.deb`
-
-            ### Auto-update
-            Existing installations check GitHub Releases for signed updates and verify them automatically.
-          releaseDraft: true
-          prerelease: false
+          releaseId: ${{ needs.prepare-release.outputs.release_id }}
+          tagName: ${{ needs.prepare-release.outputs.tag }}
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
           tauriScript: npm run tauri
