@@ -2,6 +2,7 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags:
       - "v*"
   workflow_dispatch:
@@ -13,19 +14,41 @@ jobs:
   prepare-release:
     runs-on: ubuntu-latest
     outputs:
+      should_release: ${{ steps.release.outputs.should_release }}
       release_id: ${{ steps.release.outputs.release_id }}
       tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@v7
 
-      - name: Create or find draft release
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Validate version consistency
+        run: npm run version:check
+
+      - name: Create or reuse draft release
         id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           TAG="v${VERSION}"
-          NOTES=$(cat <<EOF
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+          RELEASES=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100")
+          PUBLISHED_ID=$(printf '%s' "$RELEASES" | jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag and .draft == false) | .id' | head -n1)
+          if [ -n "$PUBLISHED_ID" ]; then
+            echo "Release ${TAG} is already published; nothing to do."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          DRAFT_ID=$(printf '%s' "$RELEASES" | jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag and .draft == true) | .id' | head -n1)
+          if [ -z "$DRAFT_ID" ]; then
+            NOTES=$(cat <<EOF
           ## VeloxMail ${TAG}
 
           Download the installer for your platform below.
@@ -39,19 +62,61 @@ jobs:
           Existing installations check GitHub Releases for signed updates and verify them automatically.
           EOF
           )
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --draft \
               --title "VeloxMail ${TAG}" \
               --target "$GITHUB_SHA" \
-              --notes "$NOTES"
+              --notes "$NOTES" >/dev/null
+            DRAFT_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag and .draft == true) | .id' | head -n1)
           fi
-          ID=$(gh release view "$TAG" --json databaseId --jq '.databaseId')
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "release_id=$ID" >> "$GITHUB_OUTPUT"
+
+          echo "release_id=${DRAFT_ID}" >> "$GITHUB_OUTPUT"
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare-release
+    if: needs.prepare-release.outputs.should_release == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - run: npm ci
+      - run: npm run version:check
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run test:run
+      - run: npm run build
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
 
   publish:
-    needs: prepare-release
+    needs: [prepare-release, verify]
+    if: needs.prepare-release.outputs.should_release == 'true'
     permissions:
       contents: write
     strategy:
@@ -98,7 +163,7 @@ jobs:
 
       - run: npm ci
 
-      - name: Build and publish release assets
+      - name: Build and upload release assets
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -111,3 +176,34 @@ jobs:
           updaterJsonPreferNsis: true
           tauriScript: npm run tauri
           args: ${{ matrix.args }}
+
+  publish-release:
+    needs: [prepare-release, publish]
+    if: needs.prepare-release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Verify updater manifest and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+        run: |
+          mkdir -p /tmp/release-check
+          gh release download "$TAG" --pattern latest.json --dir /tmp/release-check
+          python3 - <<'PY'
+          import json
+          import sys
+
+          with open("/tmp/release-check/latest.json", encoding="utf-8") as fh:
+              data = json.load(fh)
+          required = {"darwin-aarch64", "darwin-x86_64", "windows-x86_64", "linux-x86_64"}
+          missing = required - set(data.get("platforms", {}).keys())
+          if missing:
+              print("Updater manifest is missing platforms:", sorted(missing))
+              sys.exit(1)
+          print("Updater manifest OK:", data.get("version"), sorted(data["platforms"]))
+          PY
+          gh release edit "$TAG" --draft=false
+          echo "Published https://github.com/${GH_REPO}/releases/tag/${TAG}"
