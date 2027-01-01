@@ -33,10 +33,10 @@ crates/
   mail-agent-acp/  ACP client over stdio, agent registry/installer, loopback mail MCP tool server
 src-tauri/         Tauri app: lib.rs, commands.rs, state.rs
 src/               React frontend (components, features, store, providers, lib, types.ts)
-docs/              Screenshots and docs
+docs/              Screenshots and docs (RELEASES.md = release/update guide)
 scripts/           Git hook validators and install scripts
 .githooks/         Dependency-free git hooks (commit-msg, pre-commit)
-.github/           Issue templates, PR template, CI workflow
+.github/           Issue templates, PR template, CI + release workflows
 .opencode/skills/  Project skills for agents (load with the skill tool)
 ```
 
@@ -50,6 +50,7 @@ npm run lint           # Biome lint
 npm run format:check   # Biome format check (npm run format to fix)
 npm run test:run       # Vitest (frontend unit/component tests)
 npm run build          # tsc + vite build (required before PR)
+npm run version:check  # package.json / tauri.conf.json / Cargo.toml version sync
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check --workspace
@@ -80,7 +81,7 @@ Frontend tests use Vitest + Testing Library with jsdom (`vitest.config.ts`, setu
    - `security-review` — security/privacy checklist
 2. **Issue first.** Use `.github/ISSUE_TEMPLATE/`; non-trivial work gets a technical plan posted on the issue before implementation.
 3. **Branch** with the required format, implement in small slices, verify, then open a PR using the template (`Closes #N`).
-4. **Verify before claiming done:** run `npm run lint`, `npm run format:check`, `npm run test:run`, `npm run build`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`; report exact results.
+4. **Verify before claiming done:** run `npm run version:check`, `npm run lint`, `npm run format:check`, `npm run test:run`, `npm run build`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`; report exact results.
 
 ## Key code facts
 
@@ -101,6 +102,16 @@ Frontend tests use Vitest + Testing Library with jsdom (`vitest.config.ts`, setu
 - Every mutating tool call and permission decision is audited in SQLite (`agent_audit_log`).
 - Frontend: agent chat panel, permission cards, draft review in reading pane, Settings → Agents, activity feed (`MailEvent::AgentEvent`).
 - Full details: issue #1 plan comment, skill `veloxmail-acp-integration`, and `docs/ACP.md` (architecture, tools, permissions, audit, auto-reply, security notes, manual E2E checklist).
+
+## Release & auto-update
+
+- **Automatic release:** pushing/merging to `main` runs `.github/workflows/release.yml`. If `v<version>` is not yet published, it creates a draft release, runs the full verify job (frontend + Rust checks), builds macOS (aarch64/x64 DMG), Windows NSIS `.exe`, Linux `.deb`/`.AppImage` plus updater signatures/`latest.json`, validates the manifest, and publishes the release automatically. If the version release already exists, the workflow exits cleanly (normal merges do not create releases).
+- **To ship a new version:** bump the version in `package.json`, `src-tauri/tauri.conf.json`, and `Cargo.toml` (`[workspace.package]`; `src-tauri/Cargo.toml` inherits it), run `npm run version:check`, then merge the PR to `main`. No manual tag/publish step is required. A manual fallback is `git tag v<version> && git push origin v<version>` or `gh workflow run release.yml --ref main`.
+- **Local build:** `TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/veloxmail-updater.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/veloxmail-updater.password)" npm run tauri build -- --bundles app,dmg` (release artifacts/signatures).
+- **Secrets:** `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` are GitHub repository secrets. Local keypair lives in `~/.tauri/veloxmail-updater.{key,key.pub,password}`; never commit it. Updater public key is in `src-tauri/tauri.conf.json`.
+- **Installer art:** `src-tauri/icons/installer/` (`dmg-background.png` + `@2x`, `nsis-header.bmp`, `nsis-sidebar.bmp` and SVG sources). Bundle config is in `src-tauri/tauri.conf.json` (`bundle.macOS.dmg`, `bundle.windows.nsis`, `createUpdaterArtifacts`, `plugins.updater`).
+- **Auto-update:** Tauri `updater` + `process` plugins; frontend `src/lib/updater.ts`, Settings → Updates UI (`src/features/integrations/UpdatesSettings.tsx`), silent startup check in `App.tsx` (can be disabled in Settings). Endpoint is `https://github.com/serifcolakel/agentic-mail/releases/latest/download/latest.json`.
+- Full guide and checklist: `docs/RELEASES.md`.
 
 ## Guardrails
 
