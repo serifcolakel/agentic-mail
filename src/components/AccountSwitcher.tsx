@@ -2,6 +2,7 @@ import { Check, ChevronDown, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { tauriMailClient } from "../providers/TauriMailClient";
 import { useMailStore } from "../store/useMailStore";
 import { Tooltip } from "./Tooltip";
@@ -13,7 +14,14 @@ function initials(name: string): string {
 }
 
 export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
-  const { accounts, activeAccountId, setActiveAccount, loadAccountData } = useMailStore();
+  const { accounts, activeAccountId, setActiveAccount, loadAccountData } = useMailStore(
+    useShallow((s) => ({
+      accounts: s.accounts,
+      activeAccountId: s.activeAccountId,
+      setActiveAccount: s.setActiveAccount,
+      loadAccountData: s.loadAccountData,
+    })),
+  );
   const [open, setOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [popPos, setPopPos] = useState<{ x: number; y: number } | null>(null);

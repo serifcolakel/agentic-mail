@@ -53,8 +53,10 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { Combobox, type ComboboxOption } from "../../components/Combobox";
 import { Tooltip } from "../../components/Tooltip";
+import { useModalLayer } from "../../lib/modalLayer";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { type AgentChatMessage, useAgentStore } from "../../store/agentStore";
 import { useMailStore } from "../../store/useMailStore";
@@ -351,7 +353,36 @@ export function AgentChatPanel() {
     resetChat,
     loadHistory,
     loadAgents,
-  } = useAgentStore();
+  } = useAgentStore(
+    useShallow((s) => ({
+      agents: s.agents,
+      selectedAgentId: s.selectedAgentId,
+      chatOpen: s.chatOpen,
+      session: s.session,
+      starting: s.starting,
+      running: s.running,
+      messages: s.messages,
+      permissions: s.permissions,
+      chatError: s.chatError,
+      history: s.history,
+      tokenUsage: s.tokenUsage,
+      contextUsage: s.contextUsage,
+      closeChat: s.closeChat,
+      selectAgent: s.selectAgent,
+      startSession: s.startSession,
+      sendPrompt: s.sendPrompt,
+      cancel: s.cancel,
+      respondPermission: s.respondPermission,
+      setMode: s.setMode,
+      setConfigOption: s.setConfigOption,
+      restoreHistory: s.restoreHistory,
+      deleteHistory: s.deleteHistory,
+      resetChat: s.resetChat,
+      loadHistory: s.loadHistory,
+      loadAgents: s.loadAgents,
+    })),
+  );
+  const { zIndex, raise } = useModalLayer("agent-chat", chatOpen);
   const agentConfig = useMailStore((s) => s.agentConfig);
   const mailAccounts = useMailStore((s) => s.accounts);
   const activeAccountId = useMailStore((s) => s.activeAccountId);
@@ -646,7 +677,11 @@ export function AgentChatPanel() {
       .reverse()
       .find((m) => m.role === "assistant" || m.role === "user" || m.role === "tool");
     return (
-      <div className="fixed bottom-3 right-3 z-50 glass-float rounded-xl pl-2.5 pr-1.5 py-2 flex items-center gap-2.5">
+      <div
+        style={{ zIndex: zIndex + 1 }}
+        onPointerDownCapture={raise}
+        className="fixed bottom-3 right-3 glass-float rounded-xl pl-2.5 pr-1.5 py-2 flex items-center gap-2.5"
+      >
         <span className="w-8 h-8 rounded-full bg-[var(--espresso)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
           <Bot className="w-4 h-4" />
         </span>
@@ -967,9 +1002,16 @@ export function AgentChatPanel() {
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-40 bg-black/5 pointer-events-none" />
       <div
-        style={expanded ? undefined : { width: `${widthPct}vw`, height }}
+        aria-hidden="true"
+        style={{ zIndex }}
+        className="fixed inset-0 bg-black/5 pointer-events-none"
+      />
+      <div
+        style={
+          expanded ? { zIndex: zIndex + 1 } : { zIndex: zIndex + 1, width: `${widthPct}vw`, height }
+        }
+        onPointerDownCapture={raise}
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
@@ -985,7 +1027,7 @@ export function AgentChatPanel() {
           setDraggingFiles(false);
           if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files);
         }}
-        className={`fixed bottom-3 right-3 z-50 glass-float rounded-2xl flex flex-col transition-[width,height] duration-150 ${
+        className={`fixed bottom-3 right-3 glass-float rounded-2xl flex flex-col transition-[width,height] duration-150 ${
           expanded ? "left-3 top-3" : "max-w-[calc(100vw-24px)] max-h-[calc(100vh-24px)]"
         }`}
       >

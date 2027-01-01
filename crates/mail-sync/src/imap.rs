@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -13,12 +13,28 @@ use mail_rules::apply_rules_to_message;
 use mail_ws::{EventBus, MailEvent};
 use rustls_pki_types::ServerName;
 use tokio::net::TcpStream;
+use tokio::sync::Mutex as AsyncMutex;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::{rustls, TlsConnector};
 use tracing::{info, warn};
 use uuid::Uuid;
 
 const BACKFILL_LIMIT: u32 = 200;
+
+/// One sync at a time per account. The startup full sync, background watcher
+/// and manual "Sync now" all funnel through the same lock so they never open
+/// competing IMAP connections or race on the UID watermark.
+static ACCOUNT_SYNC_LOCKS: OnceLock<AsyncMutex<HashMap<String, Arc<AsyncMutex<()>>>>> =
+    OnceLock::new();
+
+async fn account_sync_lock(account_id: &str) -> Arc<AsyncMutex<()>> {
+    let map = ACCOUNT_SYNC_LOCKS.get_or_init(|| AsyncMutex::new(HashMap::new()));
+    let mut guard = map.lock().await;
+    guard
+        .entry(account_id.to_string())
+        .or_insert_with(|| Arc::new(AsyncMutex::new(())))
+        .clone()
+}
 
 fn clean_msg_id(s: &str) -> String {
     s.trim()
@@ -273,6 +289,9 @@ async fn sync_folder_core(
     spam_folder: Option<&Folder>,
     full: bool,
 ) -> MailResult<usize> {
+    let lock = account_sync_lock(&account.id).await;
+    let _sync_guard = lock.lock().await;
+
     bus.publish(MailEvent::SyncStatus {
         account_id: account.id.clone(),
         status: "syncing".into(),
@@ -392,19 +411,15 @@ async fn sync_folder_core(
             });
         }
     } else {
-        let (last_uid, local_count) = if is_inbox {
-            (
-                store.max_uid_for_account(&account.id).await?,
-                store.count_uid_messages_for_account(&account.id).await?,
-            )
+        let last_uid = if is_inbox {
+            store.max_uid_for_account(&account.id).await?
         } else {
-            (
-                store.max_uid_for_folder(&folder.id).await?,
-                store.count_uid_messages_in_folder(&folder.id).await?,
-            )
+            store.max_uid_for_folder(&folder.id).await?
         };
-        let need_backfill =
-            last_uid.is_none() || (local_count.max(0) as u32) < total.min(BACKFILL_LIMIT);
+        // Backfill only once. Using the message count here caused folders with
+        // rules/deleted mail (or deduped headers) to re-download the last 200
+        // bodies on every poll forever.
+        let need_backfill = last_uid.is_none();
 
         let mut fetches = Vec::new();
         if need_backfill {
@@ -423,16 +438,36 @@ async fn sync_folder_core(
             }
         } else {
             let uid = last_uid.unwrap_or(0);
-            let set = format!("{}:*", uid.saturating_add(1));
-            info!("Incremental '{}': fetching UIDs {set}", folder.name);
-            let mut stream = session
-                .uid_fetch(&set, "(UID FLAGS BODY.PEEK[])")
+            // `UID FETCH n:*` returns the highest UID even when n is past the
+            // end of the mailbox, re-downloading the last mail on every tick.
+            // Search first and filter strictly greater than our watermark.
+            let search = format!("UID {}:*", uid.saturating_add(1));
+            let mut new_uids: Vec<u32> = session
+                .uid_search(&search)
                 .await
-                .map_err(|e| MailError::Sync(format!("IMAP uid fetch failed: {e}")))?;
-            while let Some(item_res) = stream.next().await {
-                match item_res {
-                    Ok(f) => fetches.push(f),
-                    Err(e) => warn!("IMAP fetch item error: {e}"),
+                .map_err(|e| MailError::Sync(format!("IMAP UID SEARCH failed: {e}")))?
+                .into_iter()
+                .filter(|u| i64::from(*u) > uid)
+                .collect();
+            new_uids.sort_unstable();
+            if new_uids.is_empty() {
+                info!("Incremental '{}': no new mail", folder.name);
+            } else {
+                let set = new_uids
+                    .iter()
+                    .map(|u| u.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                info!("Incremental '{}': fetching UIDs {set}", folder.name);
+                let mut stream = session
+                    .uid_fetch(&set, "(UID FLAGS BODY.PEEK[])")
+                    .await
+                    .map_err(|e| MailError::Sync(format!("IMAP uid fetch failed: {e}")))?;
+                while let Some(item_res) = stream.next().await {
+                    match item_res {
+                        Ok(f) => fetches.push(f),
+                        Err(e) => warn!("IMAP fetch item error: {e}"),
+                    }
                 }
             }
         }

@@ -1,5 +1,7 @@
 import { Command, Moon, PenSquare, Plug, RefreshCw, Search, Settings, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { useModalLayer } from "../lib/modalLayer";
 import { useAgentStore } from "../store/agentStore";
 import { useMailStore } from "../store/useMailStore";
 
@@ -12,9 +14,20 @@ export function CommandPalette() {
     syncActiveAccount,
     theme,
     setTheme,
-  } = useMailStore();
+  } = useMailStore(
+    useShallow((s) => ({
+      commandPaletteOpen: s.commandPaletteOpen,
+      setCommandPaletteOpen: s.setCommandPaletteOpen,
+      openCompose: s.openCompose,
+      openSettings: s.openSettings,
+      syncActiveAccount: s.syncActiveAccount,
+      theme: s.theme,
+      setTheme: s.setTheme,
+    })),
+  );
 
   const [query, setQuery] = useState("");
+  const { zIndex, raise } = useModalLayer("command-palette", commandPaletteOpen);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -110,7 +123,9 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-sm flex items-start justify-center pt-24 p-4"
+      style={{ zIndex }}
+      onPointerDownCapture={raise}
+      className="fixed inset-0 bg-black/35 backdrop-blur-sm flex items-start justify-center pt-24 p-4"
       onClick={() => setCommandPaletteOpen(false)}
     >
       <div

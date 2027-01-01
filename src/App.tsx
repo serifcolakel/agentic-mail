@@ -4,6 +4,7 @@ import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from "react-re
 import { Toaster } from "sonner";
 import { CommandPalette } from "./components/CommandPalette";
 import { SplashScreen, WelcomeScreen } from "./components/SplashScreen";
+import { StatusBanner } from "./components/StatusBanner";
 import { ComposeModal } from "./features/compose/ComposeModal";
 import { ScheduledModal } from "./features/compose/ScheduledModal";
 import { SettingsDialog } from "./features/integrations/SettingsDialog";
@@ -31,11 +32,12 @@ export function App() {
 
   useEffect(() => {
     init();
-    // Silent background refresh so new mail / flag changes show up even if a
-    // WebSocket event is missed. Does not toggle the loading skeleton.
+    // Fallback poll only while the WebSocket is offline. When it is connected
+    // real-time events drive refreshes, so we avoid redundant reloads.
     const id = window.setInterval(() => {
-      useMailStore.getState().loadAccountData();
-    }, 15000);
+      const state = useMailStore.getState();
+      if (!state.wsConnected) void state.loadAccountData({ silent: true });
+    }, 10000);
     return () => window.clearInterval(id);
   }, [init]);
 
@@ -69,6 +71,7 @@ export function App() {
         <WelcomeScreen />
         <SettingsDialog />
         <AgentChatPanel />
+        <StatusBanner />
         <Toaster position="bottom-right" richColors />
       </div>
     );
@@ -146,6 +149,7 @@ export function App() {
       <SettingsDialog />
       <AgentChatPanel />
       <CommandPalette />
+      <StatusBanner />
       <Toaster position="bottom-right" richColors />
     </div>
   );

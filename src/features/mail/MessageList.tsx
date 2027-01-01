@@ -27,6 +27,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useShallow } from "zustand/react/shallow";
 import { AppLogo } from "../../components/AppLogo";
 import { Tooltip } from "../../components/Tooltip";
 import { tauriMailClient } from "../../providers/TauriMailClient";
@@ -124,7 +125,39 @@ export function MessageList() {
     snoozeMessage,
     syncActiveAccount,
     syncProgress,
-  } = useMailStore();
+  } = useMailStore(
+    useShallow((s) => ({
+      messages: s.messages,
+      activeAccountId: s.activeAccountId,
+      selectedIds: s.selectedIds,
+      activeMessage: s.activeMessage,
+      filterTab: s.filterTab,
+      searchQuery: s.searchQuery,
+      loadingMessages: s.loadingMessages,
+      loadingMore: s.loadingMore,
+      hasMoreMessages: s.hasMoreMessages,
+      loadMoreMessages: s.loadMoreMessages,
+      density: s.density,
+      folders: s.folders,
+      virtualView: s.virtualView,
+      snoozedUntil: s.snoozedUntil,
+      setFilterTab: s.setFilterTab,
+      setSearchQuery: s.setSearchQuery,
+      openMessage: s.openMessage,
+      toggleSelect: s.toggleSelect,
+      setSelection: s.setSelection,
+      clearSelection: s.clearSelection,
+      markRead: s.markRead,
+      markFolderAllRead: s.markFolderAllRead,
+      toggleStar: s.toggleStar,
+      archiveMessages: s.archiveMessages,
+      deleteMessages: s.deleteMessages,
+      moveMessages: s.moveMessages,
+      snoozeMessage: s.snoozeMessage,
+      syncActiveAccount: s.syncActiveAccount,
+      syncProgress: s.syncProgress,
+    })),
+  );
   const parentRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);

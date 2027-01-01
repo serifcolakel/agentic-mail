@@ -745,6 +745,7 @@ pub async fn update_agent_config(
     state: State<'_, AppState>,
     config: SystemPromptConfig,
 ) -> Result<SystemPromptConfig, String> {
+    crate::agent::save_agent_config(&state.agent.data_dir, &config)?;
     let mut guard = state.agent_registry.write().await;
     guard.config = config.clone();
     drop(guard);

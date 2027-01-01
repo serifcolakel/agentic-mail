@@ -2,6 +2,7 @@ import { Copy, ExternalLink, ImageOff, Images, Link2, ShieldAlert, X } from "luc
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { useModalLayer } from "../../lib/modalLayer";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { useMailStore } from "../../store/useMailStore";
 
@@ -183,6 +184,10 @@ export function EmailBody({ html, messageId }: { html: string; messageId: string
   const isDark = theme === "dark";
   const [allowed, setAllowed] = useState(false);
   const [pendingLink, setPendingLink] = useState<string | null>(null);
+  const { zIndex: linkZ, raise: raiseLink } = useModalLayer(
+    `link-${messageId}`,
+    Boolean(pendingLink),
+  );
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   // Reset per-message decisions when switching messages.
@@ -281,7 +286,9 @@ export function EmailBody({ html, messageId }: { html: string; messageId: string
       {pendingLink &&
         createPortal(
           <div
-            className="fixed inset-0 z-[80] bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
+            style={{ zIndex: linkZ }}
+            onPointerDownCapture={raiseLink}
+            className="fixed inset-0 bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setPendingLink(null)}
           >
             <div

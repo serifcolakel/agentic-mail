@@ -62,6 +62,7 @@ interface MailStore {
   palette: string;
   sidebarCollapsed: boolean;
   desktopNotifications: boolean;
+  mailToasts: boolean;
 
   // Modals / Palettes
   compose: ComposeState;
@@ -76,8 +77,8 @@ interface MailStore {
 
   // Actions
   init: () => Promise<void>;
-  loadAccountData: () => Promise<void>;
-  loadMessages: () => Promise<void>;
+  loadAccountData: (opts?: { silent?: boolean }) => Promise<void>;
+  loadMessages: (opts?: { silent?: boolean }) => Promise<void>;
   loadMoreMessages: () => Promise<void>;
   setActiveAccount: (accountId: string) => Promise<void>;
   setActiveFolder: (folderId: string) => Promise<void>;
@@ -101,6 +102,8 @@ interface MailStore {
   syncFullAll: () => Promise<void>;
   syncFolder: (folderId: string) => Promise<void>;
   syncAccountFolders: () => Promise<void>;
+  retrySync: (accountId?: string) => Promise<void>;
+  retryWebSocket: () => void;
   simulateIncoming: () => Promise<void>;
 
   setTheme: (theme: "light" | "dark") => void;
@@ -108,6 +111,7 @@ interface MailStore {
   setPalette: (palette: string) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setDesktopNotifications: (enabled: boolean) => void;
+  setMailToasts: (enabled: boolean) => void;
   setSignature: (signature: string) => void;
 
   openCompose: (opts?: Partial<ComposeState>) => void;
@@ -213,6 +217,78 @@ const notifiedMessageIds = new Set<string>();
 
 const MESSAGE_PAGE_SIZE = 100;
 
+// WebSocket reconnect is defined inside init; expose it for the retry banner.
+let triggerWsReconnect: (() => void) | null = null;
+
+// Coalesce bursts of sync/update events into a single refresh so a full sync
+// pushing hundreds of events does not reload the list hundreds of times.
+let dataRefreshTimer: number | null = null;
+let dataRefreshRunning = false;
+let dataRefreshQueued = false;
+
+function scheduleAccountRefresh(delay = 250) {
+  if (dataRefreshTimer != null) return;
+  dataRefreshTimer = window.setTimeout(async () => {
+    dataRefreshTimer = null;
+    if (dataRefreshRunning) {
+      dataRefreshQueued = true;
+      return;
+    }
+    dataRefreshRunning = true;
+    try {
+      await useMailStore.getState().loadAccountData({ silent: true });
+    } finally {
+      dataRefreshRunning = false;
+      if (dataRefreshQueued) {
+        dataRefreshQueued = false;
+        scheduleAccountRefresh(100);
+      }
+    }
+  }, delay);
+}
+
+function sameFolders(a: Folder[], b: Folder[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.id !== y.id ||
+      x.name !== y.name ||
+      x.role !== y.role ||
+      x.remote_name !== y.remote_name ||
+      x.unread_count !== y.unread_count ||
+      x.total_count !== y.total_count
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameMessages(a: MessageSummary[], b: MessageSummary[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.id !== y.id ||
+      x.folder_id !== y.folder_id ||
+      x.is_read !== y.is_read ||
+      x.is_starred !== y.is_starred ||
+      x.has_attachments !== y.has_attachments ||
+      x.subject !== y.subject ||
+      x.snippet !== y.snippet ||
+      x.date_ts !== y.date_ts ||
+      x.labels.length !== y.labels.length ||
+      x.labels.some((label, idx) => label !== y.labels[idx])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export const useMailStore = create<MailStore>((set, get) => ({
   accounts: [],
   activeAccountId: null,
@@ -238,6 +314,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
   palette: savedPalette,
   sidebarCollapsed: localStorage.getItem("velox_sidebar_collapsed") !== "false",
   desktopNotifications: localStorage.getItem("velox_desktop_notif") === "true",
+  mailToasts: localStorage.getItem("velox_mail_toasts") !== "false",
 
   compose: { open: false, minimized: false },
   settingsModal: { open: false, tab: "accounts" },
@@ -276,6 +353,8 @@ export const useMailStore = create<MailStore>((set, get) => ({
           ws.onopen = () => {
             wsReconnectAttempts = 0;
             set({ wsConnected: true });
+            // Catch up on anything missed while the socket was down.
+            scheduleAccountRefresh(50);
           };
           ws.onclose = () => {
             if (wsSingleton === ws) wsSingleton = null;
@@ -287,7 +366,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
             wsReconnectAttempts += 1;
             wsReconnectTimer = window.setTimeout(connectWs, delay);
           };
-          ws.onmessage = async (ev) => {
+          ws.onmessage = (ev) => {
             try {
               const event = JSON.parse(ev.data) as MailEvent;
               if (event.type === "new_message") {
@@ -303,7 +382,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
                   pendingNewCount += 1;
                 }
                 if (pendingNewTimer == null) {
-                  pendingNewTimer = window.setTimeout(async () => {
+                  pendingNewTimer = window.setTimeout(() => {
                     const count = pendingNewCount;
                     const from = pendingNewFirstFrom;
                     const subject = pendingNewFirstSubject;
@@ -313,62 +392,80 @@ export const useMailStore = create<MailStore>((set, get) => ({
                     if (count <= 0) return;
 
                     const openLatest = () => {
-                      if (firstId) void get().openMessage(firstId);
+                      if (firstId) void useMailStore.getState().openMessage(firstId);
                     };
-                    if (count === 1) {
-                      toast.success(`New mail from ${from}`, {
-                        description: subject,
-                        duration: 8000,
-                        action: { label: "Open", onClick: openLatest },
-                      });
-                    } else {
-                      toast.success(`${count} new messages`, {
-                        duration: 8000,
-                        action: { label: "Open latest", onClick: openLatest },
-                      });
+                    if (useMailStore.getState().mailToasts) {
+                      if (count === 1) {
+                        toast.success(`New mail from ${from}`, {
+                          description: subject,
+                          duration: 8000,
+                          action: { label: "Open", onClick: openLatest },
+                        });
+                      } else {
+                        toast.success(`${count} new messages`, {
+                          duration: 8000,
+                          action: { label: "Open latest", onClick: openLatest },
+                        });
+                      }
                     }
-                    if (get().desktopNotifications) {
+                    if (useMailStore.getState().desktopNotifications) {
                       const title = count === 1 ? `New mail from ${from}` : `${count} new messages`;
                       const body = count === 1 ? subject : "You have new mail";
                       tauriMailClient
                         .sendDesktopNotification(title, body, firstId || undefined)
                         .catch(() => {});
                     }
-                    await get().loadAccountData();
+                    scheduleAccountRefresh(50);
                   }, 700);
                 }
               } else if (event.type === "messages_updated" || event.type === "folder_updated") {
-                await get().loadAccountData();
+                if (event.payload.account_id === get().activeAccountId) {
+                  scheduleAccountRefresh();
+                }
               } else if (event.type === "rule_executed") {
-                await get().loadAccountData();
+                if (event.payload.account_id === get().activeAccountId) {
+                  scheduleAccountRefresh();
+                }
               } else if (event.type === "agent_event") {
-                toast.info(event.payload.summary, { duration: 7000 });
+                const summary = event.payload.summary;
+                if (!summary.startsWith("Agent skipped")) {
+                  if (summary.includes("failed") || summary.includes("Auto-reply failed")) {
+                    toast.error(summary, { duration: 8000 });
+                  } else {
+                    toast.info(summary, { duration: 7000 });
+                  }
+                }
                 set((s) => ({
                   agentActivity: [
                     {
                       messageId: event.payload.message_id,
                       accountId: event.payload.account_id,
-                      summary: event.payload.summary,
+                      summary,
                       ts: Math.floor(Date.now() / 1000),
                     },
                     ...s.agentActivity,
                   ].slice(0, 50),
                 }));
-                await get().loadAccountData();
+                if (event.payload.account_id === get().activeAccountId) {
+                  scheduleAccountRefresh();
+                }
               } else if (event.type === "scheduled_updated") {
-                if (get().scheduledModalOpen) await get().loadScheduled();
+                if (get().scheduledModalOpen) void get().loadScheduled();
               } else if (event.type === "sync_status") {
-                set((s) => ({
-                  syncProgress: {
-                    ...s.syncProgress,
-                    [event.payload.account_id]: {
-                      status: event.payload.status,
-                      detail: event.payload.detail ?? null,
+                const accountId = event.payload.account_id;
+                const status = event.payload.status;
+                const detail = event.payload.detail ?? null;
+                const prev = get().syncProgress[accountId];
+                if (!prev || prev.status !== status || prev.detail !== detail) {
+                  set((s) => ({
+                    syncProgress: {
+                      ...s.syncProgress,
+                      [accountId]: { status, detail },
                     },
-                  },
-                }));
-                if (event.payload.status === "error") {
-                  toast.error(event.payload.detail ?? "Mail sync failed");
+                  }));
+                }
+                if (status === "error" && prev?.status !== "error") {
+                  toast.error(detail ?? "Mail sync failed");
                 }
               }
             } catch {
@@ -379,18 +476,22 @@ export const useMailStore = create<MailStore>((set, get) => ({
           set({ wsConnected: false });
         }
       };
+      triggerWsReconnect = () => {
+        wsReconnectAttempts = 0;
+        if (wsReconnectTimer != null) {
+          window.clearTimeout(wsReconnectTimer);
+          wsReconnectTimer = null;
+        }
+        try {
+          wsSingleton?.close();
+        } catch {
+          // ignore
+        }
+        wsSingleton = null;
+        void connectWs();
+      };
       connectWs();
       set({ initialized: true });
-
-      // Kick off an initial sync for IMAP accounts so the first launch shows
-      // fresh mail even if it was missed before the WebSocket connected.
-      const activeAcc = accounts.find((a) => a.id === activeAccountId);
-      if (activeAcc && activeAcc.kind === "imap_smtp") {
-        tauriMailClient
-          .syncAccount(activeAcc.id)
-          .then(() => get().loadAccountData())
-          .catch(() => {});
-      }
     } catch (err) {
       toast.error(`Failed to initialize mail store: ${err}`);
       initStarted = false;
@@ -398,7 +499,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     }
   },
 
-  loadAccountData: async () => {
+  loadAccountData: async (opts) => {
     const { activeAccountId, activeFolderId, virtualView } = get();
     if (!activeAccountId) return;
     const folders = await tauriMailClient.listFolders(activeAccountId);
@@ -407,21 +508,31 @@ export const useMailStore = create<MailStore>((set, get) => ({
       const inbox = folders.find((f) => f.role === "inbox") ?? folders[0];
       nextFolderId = inbox?.id ?? null;
     }
-    set({ folders, activeFolderId: nextFolderId });
-    await get().loadMessages();
+    const prev = get();
+    const foldersChanged = !sameFolders(prev.folders, folders);
+    if (foldersChanged || prev.activeFolderId !== nextFolderId) {
+      set({
+        ...(foldersChanged ? { folders } : {}),
+        ...(prev.activeFolderId !== nextFolderId ? { activeFolderId: nextFolderId } : {}),
+      });
+    }
+    await get().loadMessages(opts);
   },
 
-  loadMessages: async () => {
+  loadMessages: async (opts) => {
     const { activeAccountId, activeFolderId, virtualView, searchQuery } = get();
     if (!activeAccountId) return;
-    set({ loadingMessages: true });
+    const silent = opts?.silent === true;
+    if (!silent) set({ loadingMessages: true });
     try {
+      let messages: MessageSummary[];
+      let hasMoreMessages: boolean;
       if (searchQuery.trim().length > 0) {
         // Backend understands operators (from:, is:unread, has:attachment, ...).
-        const messages = await tauriMailClient.searchMessages(activeAccountId, searchQuery.trim());
-        set({ messages, loadingMessages: false, hasMoreMessages: false });
+        messages = await tauriMailClient.searchMessages(activeAccountId, searchQuery.trim());
+        hasMoreMessages = false;
       } else {
-        const messages = await tauriMailClient.listMessages({
+        messages = await tauriMailClient.listMessages({
           accountId: activeAccountId,
           folderId: virtualView === "none" ? activeFolderId : null,
           starredOnly: virtualView === "starred",
@@ -429,10 +540,16 @@ export const useMailStore = create<MailStore>((set, get) => ({
           limit: MESSAGE_PAGE_SIZE,
           offset: 0,
         });
+        hasMoreMessages = messages.length === MESSAGE_PAGE_SIZE;
+      }
+      const prev = get();
+      const changed = !sameMessages(prev.messages, messages);
+      const hasMoreChanged = prev.hasMoreMessages !== hasMoreMessages;
+      if (changed || hasMoreChanged || prev.loadingMessages) {
         set({
-          messages,
+          ...(changed ? { messages } : {}),
+          ...(hasMoreChanged ? { hasMoreMessages } : {}),
           loadingMessages: false,
-          hasMoreMessages: messages.length === MESSAGE_PAGE_SIZE,
         });
       }
     } catch (err) {
@@ -687,6 +804,25 @@ export const useMailStore = create<MailStore>((set, get) => ({
     }
   },
 
+  retrySync: async (accountId) => {
+    const target = accountId ?? get().activeAccountId;
+    if (!target) return;
+    try {
+      await tauriMailClient.syncAccount(target);
+      await get().loadAccountData({ silent: true });
+    } catch (err) {
+      toast.error(`Sync retry failed: ${err}`);
+    }
+  },
+
+  retryWebSocket: () => {
+    if (triggerWsReconnect) {
+      triggerWsReconnect();
+    } else if (!initStarted) {
+      void get().init();
+    }
+  },
+
   simulateIncoming: async () => {
     const { activeAccountId } = get();
     if (!activeAccountId) return;
@@ -719,6 +855,11 @@ export const useMailStore = create<MailStore>((set, get) => ({
   setDesktopNotifications: (enabled) => {
     localStorage.setItem("velox_desktop_notif", String(enabled));
     set({ desktopNotifications: enabled });
+  },
+
+  setMailToasts: (enabled) => {
+    localStorage.setItem("velox_mail_toasts", String(enabled));
+    set({ mailToasts: enabled });
   },
 
   setSignature: (signature) => {

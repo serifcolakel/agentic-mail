@@ -27,7 +27,9 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { Tooltip } from "../../components/Tooltip";
+import { useModalLayer } from "../../lib/modalLayer";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { useMailStore } from "../../store/useMailStore";
 import type { ComposeAttachment, Contact } from "../../types";
@@ -240,7 +242,17 @@ function RecipientChips({
 
 export function ComposeModal() {
   const { compose, activeAccountId, closeCompose, loadAccountData, createScheduled, signature } =
-    useMailStore();
+    useMailStore(
+      useShallow((s) => ({
+        compose: s.compose,
+        activeAccountId: s.activeAccountId,
+        closeCompose: s.closeCompose,
+        loadAccountData: s.loadAccountData,
+        createScheduled: s.createScheduled,
+        signature: s.signature,
+      })),
+    );
+  const composeLayer = useModalLayer("compose", compose.open);
 
   const [to, setTo] = useState<string[]>([]);
   const [cc, setCc] = useState<string[]>([]);
@@ -263,6 +275,7 @@ export function ComposeModal() {
 
   const [templates, setTemplates] = useState<Template[]>(loadTemplates);
   const [showTemplates, setShowTemplates] = useState(false);
+  const templatesLayer = useModalLayer("compose-templates", showTemplates);
   const [newTplLabel, setNewTplLabel] = useState("");
   const [newTplText, setNewTplText] = useState("");
 
@@ -503,7 +516,11 @@ export function ComposeModal() {
 
   if (minimized) {
     return (
-      <div className="fixed bottom-4 right-5 z-50 glass-float rounded-xl pl-2.5 pr-1.5 py-2 flex items-center gap-3">
+      <div
+        style={{ zIndex: composeLayer.zIndex + 1 }}
+        onPointerDownCapture={composeLayer.raise}
+        className="fixed bottom-4 right-5 glass-float rounded-xl pl-2.5 pr-1.5 py-2 flex items-center gap-3"
+      >
         <span className="w-8 h-8 rounded-full bg-[var(--espresso)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
           <Mail className="w-4 h-4" />
         </span>
@@ -548,10 +565,13 @@ export function ComposeModal() {
     <>
       <div
         aria-hidden="true"
-        className="fixed inset-0 z-40 bg-black/20 backdrop-blur-sm pointer-events-none"
+        style={{ zIndex: composeLayer.zIndex }}
+        className="fixed inset-0 bg-black/20 backdrop-blur-sm pointer-events-none"
       />
       <div
-        className={`fixed bottom-5 right-5 z-50 glass-float rounded-2xl flex flex-col overflow-hidden shadow-2xl transition-all ${
+        style={{ zIndex: composeLayer.zIndex + 1 }}
+        onPointerDownCapture={composeLayer.raise}
+        className={`fixed bottom-5 right-5 glass-float rounded-2xl flex flex-col overflow-hidden shadow-2xl transition-all ${
           expanded ? "w-[860px] max-w-[95vw] h-[82vh]" : "w-[560px] max-w-[94vw]"
         }`}
       >
@@ -875,7 +895,9 @@ export function ComposeModal() {
       {showTemplates &&
         createPortal(
           <div
-            className="fixed inset-0 z-[70] bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
+            style={{ zIndex: templatesLayer.zIndex }}
+            onPointerDownCapture={templatesLayer.raise}
+            className="fixed inset-0 bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setShowTemplates(false)}
           >
             <div

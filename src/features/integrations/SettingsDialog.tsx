@@ -33,8 +33,10 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { Combobox } from "../../components/Combobox";
 import { Tooltip } from "../../components/Tooltip";
+import { useModalLayer } from "../../lib/modalLayer";
 import { useAgentStore } from "../../store/agentStore";
 import { AgentsSettings } from "../agent/AgentsSettings";
 import { PALETTES } from "../../lib/palette";
@@ -246,15 +248,45 @@ export function SettingsDialog() {
     density,
     palette,
     desktopNotifications,
+    mailToasts,
     signature,
     setTheme,
     setDensity,
     setPalette,
     setDesktopNotifications,
+    setMailToasts,
     setSignature,
     agentConfig,
     loadAccountData,
-  } = useMailStore();
+  } = useMailStore(
+    useShallow((s) => ({
+      settingsModal: s.settingsModal,
+      closeSettings: s.closeSettings,
+      openSettings: s.openSettings,
+      accounts: s.accounts,
+      activeAccountId: s.activeAccountId,
+      folders: s.folders,
+      rules: s.rules,
+      refreshRules: s.refreshRules,
+      integrations: s.integrations,
+      toggleIntegration: s.toggleIntegration,
+      theme: s.theme,
+      density: s.density,
+      palette: s.palette,
+      desktopNotifications: s.desktopNotifications,
+      mailToasts: s.mailToasts,
+      signature: s.signature,
+      setTheme: s.setTheme,
+      setDensity: s.setDensity,
+      setPalette: s.setPalette,
+      setDesktopNotifications: s.setDesktopNotifications,
+      setMailToasts: s.setMailToasts,
+      setSignature: s.setSignature,
+      agentConfig: s.agentConfig,
+      loadAccountData: s.loadAccountData,
+    })),
+  );
+  const { zIndex, raise } = useModalLayer("settings", settingsModal.open);
 
   // Account form state
   const [presetId, setPresetId] = useState<ProviderPresetId>("gmail");
@@ -281,8 +313,16 @@ export function SettingsDialog() {
   const loadAgents = useAgentStore((s) => s.loadAgents);
 
   useEffect(() => {
-    if (settingsModal.open && settingsModal.tab === "agent") void loadAgents();
-  }, [settingsModal.open, settingsModal.tab, loadAgents]);
+    if (!settingsModal.open || settingsModal.tab !== "agent") return;
+    setAgentDraft(null);
+    void loadAgents();
+    if (!agentConfig) {
+      tauriMailClient
+        .getAgentConfig()
+        .then((cfg) => useMailStore.setState({ agentConfig: cfg }))
+        .catch(() => {});
+    }
+  }, [settingsModal.open, settingsModal.tab, loadAgents, agentConfig]);
 
   // Account form UX
   const [showPass, setShowPass] = useState(false);
@@ -414,9 +454,7 @@ export function SettingsDialog() {
       closeSettings();
       await loadAccountData();
       toast.success(`Connected ${acc.email}`);
-      if (acc.kind === "imap_smtp") {
-        tauriMailClient.syncAccount(acc.id).catch((e) => toast.error(`Sync failed: ${e}`));
-      }
+      // The backend already spawns the watcher + full sync on account creation.
     } catch (err) {
       toast.error(`Failed to add account: ${err}`);
     } finally {
@@ -455,7 +493,9 @@ export function SettingsDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
+      style={{ zIndex }}
+      onPointerDownCapture={raise}
+      className="fixed inset-0 bg-black/35 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={closeSettings}
     >
       <div
@@ -1118,9 +1158,18 @@ export function SettingsDialog() {
                     </label>
                     <button
                       onClick={async () => {
-                        await tauriMailClient.updateAgentConfig(activeAgent);
-                        useMailStore.setState({ agentConfig: activeAgent });
-                        toast.success("Agentic Harness config saved");
+                        if (activeAgent.enabled && !activeAgent.agent_id?.trim()) {
+                          toast.error("Select an ACP agent before enabling auto-reply");
+                          return;
+                        }
+                        try {
+                          const saved = await tauriMailClient.updateAgentConfig(activeAgent);
+                          useMailStore.setState({ agentConfig: saved });
+                          setAgentDraft(null);
+                          toast.success("Agentic Harness config saved");
+                        } catch (err) {
+                          toast.error(`Could not save auto-reply config: ${err}`);
+                        }
                       }}
                       className="px-4 py-2 rounded-xl bg-[var(--espresso)] text-[var(--accent-fg)] text-xs font-medium hover:opacity-95"
                     >
@@ -1270,6 +1319,14 @@ export function SettingsDialog() {
                   description="Show a native notification when new mail arrives — even while VeloxMail is hidden in the tray."
                 >
                   <Toggle checked={desktopNotifications} onChange={handleToggleNotifications} />
+                </SettingRow>
+
+                <SettingRow
+                  icon={<Bell className="w-4 h-4" />}
+                  title="In-app mail toasts"
+                  description="Show a toast when new mail arrives. Turn off if native notifications are enough."
+                >
+                  <Toggle checked={mailToasts} onChange={setMailToasts} />
                 </SettingRow>
 
                 <div className="rounded-2xl p-3.5 bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] flex items-center justify-between gap-3">

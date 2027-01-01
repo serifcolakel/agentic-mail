@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { AppLogo } from "../../components/AppLogo";
 import { Tooltip } from "../../components/Tooltip";
 import { tauriMailClient } from "../../providers/TauriMailClient";
@@ -40,7 +41,19 @@ export function ReadingPane() {
     openCompose,
     openMessage,
     loadAccountData,
-  } = useMailStore();
+  } = useMailStore(
+    useShallow((s) => ({
+      activeMessage: s.activeMessage,
+      markRead: s.markRead,
+      toggleStar: s.toggleStar,
+      archiveMessages: s.archiveMessages,
+      deleteMessages: s.deleteMessages,
+      snoozeMessage: s.snoozeMessage,
+      openCompose: s.openCompose,
+      openMessage: s.openMessage,
+      loadAccountData: s.loadAccountData,
+    })),
+  );
 
   const [draftBusy, setDraftBusy] = useState(false);
   const isAiDraft = activeMessage?.labels?.includes("ai-draft") ?? false;
