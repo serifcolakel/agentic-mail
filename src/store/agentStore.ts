@@ -135,6 +135,7 @@ interface AgentStore {
   messages: AgentChatMessage[];
   permissions: AgentPermissionRequest[];
   chatError: string | null;
+  pendingContext: string | null;
   history: ChatSessionRecord[];
   tokenUsage: AgentTokenUsage | null;
   contextUsage: AgentContextUsage | null;
@@ -145,6 +146,9 @@ interface AgentStore {
   selectAgent: (id: string) => void;
   openChat: (agentId?: string) => void;
   closeChat: () => void;
+  attachMailContext: (context: string) => Promise<boolean>;
+  sendMailAction: (prompt: string, context: string) => Promise<boolean>;
+  clearPendingContext: () => void;
   loadHistory: (agentId?: string) => void;
   restoreHistory: (record: ChatSessionRecord) => Promise<void>;
   deleteHistory: (record: ChatSessionRecord) => Promise<void>;
@@ -195,6 +199,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     messages: [],
     permissions: [],
     chatError: null,
+    pendingContext: null,
     history: [],
     tokenUsage: null,
     contextUsage: null,
@@ -271,7 +276,39 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       if (selected) set({ history: readHistory(selected) });
     },
 
-    closeChat: () => set({ chatOpen: false }),
+    closeChat: () => set({ chatOpen: false, pendingContext: null }),
+
+    attachMailContext: async (context) => {
+      set({ chatOpen: true, chatError: null, pendingContext: context });
+      if (get().agents.length === 0) await get().loadAgents();
+      const agentId = get().selectedAgentId;
+      const agent = get().agents.find((a) => a.id === agentId);
+      if (!agentId || agent?.status !== "ready") {
+        set({
+          chatError: agentId
+            ? `${agent?.name ?? "The selected agent"} is not ready. Install it from Settings → Agents.`
+            : "Select or install an ACP agent in Settings → Agents to use AI actions.",
+        });
+        return false;
+      }
+      return true;
+    },
+
+    sendMailAction: async (prompt, context) => {
+      const attached = await get().attachMailContext(context);
+      if (!attached) return false;
+      if (get().running) {
+        set({
+          chatError:
+            "Agent is busy with another task. Wait for it to finish or press Stop, then try again.",
+        });
+        return false;
+      }
+      await get().sendPrompt(prompt);
+      return !get().chatError;
+    },
+
+    clearPendingContext: () => set({ pendingContext: null }),
 
     loadHistory: (agentId) => {
       const id = agentId ?? get().selectedAgentId;
@@ -329,6 +366,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         permissions: [],
         messages: [],
         chatError: null,
+        pendingContext: null,
         tokenUsage: null,
         contextUsage: null,
       });
@@ -386,8 +424,9 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     sendPrompt: async (text, attachments, context) => {
       const trimmed = text.trim();
       const files = attachments ?? [];
-      if (!trimmed && files.length === 0) return;
-      const promptText = [trimmed, context?.trim()].filter(Boolean).join("\n\n");
+      if ((!trimmed && files.length === 0) || get().starting) return;
+      const effectiveContext = context?.trim() || get().pendingContext?.trim();
+      const promptText = [trimmed, effectiveContext].filter(Boolean).join("\n\n");
       const agentId = get().selectedAgentId;
       if (!agentId) {
         set({ chatError: "Select an agent first in Settings → Agents." });
@@ -405,6 +444,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       set((s) => ({
         running: true,
         chatError: null,
+        pendingContext: null,
         messages: [
           ...s.messages,
           {

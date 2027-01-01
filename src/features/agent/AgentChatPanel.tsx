@@ -337,10 +337,12 @@ export function AgentChatPanel() {
     messages,
     permissions,
     chatError,
+    pendingContext,
     history,
     tokenUsage,
     contextUsage,
     closeChat,
+    clearPendingContext,
     selectAgent,
     startSession,
     sendPrompt,
@@ -364,10 +366,12 @@ export function AgentChatPanel() {
       messages: s.messages,
       permissions: s.permissions,
       chatError: s.chatError,
+      pendingContext: s.pendingContext,
       history: s.history,
       tokenUsage: s.tokenUsage,
       contextUsage: s.contextUsage,
       closeChat: s.closeChat,
+      clearPendingContext: s.clearPendingContext,
       selectAgent: s.selectAgent,
       startSession: s.startSession,
       sendPrompt: s.sendPrompt,
@@ -450,7 +454,7 @@ export function AgentChatPanel() {
     if (!chatOpen || minimized) return;
     const timer = window.setTimeout(() => inputRef.current?.focus(), 60);
     return () => window.clearTimeout(timer);
-  }, [chatOpen, minimized, selectedAgentId]);
+  }, [chatOpen, minimized, selectedAgentId, pendingContext]);
 
   useEffect(() => {
     if (!chatOpen || agentConfig) return;
@@ -562,13 +566,22 @@ export function AgentChatPanel() {
   }, [running]);
 
   useEffect(() => {
-    if (!chatOpen || !ready || session || starting || newChatMode) return;
+    if (!chatOpen || !ready || session || starting || newChatMode || pendingContext) return;
     if (!selectedAgentId) return;
     const key = `${selectedAgentId}:${chatOpen}`;
     if (autoStartRef.current === key) return;
     autoStartRef.current = key;
     void startSession(selectedAgentId, { fresh: true });
-  }, [chatOpen, ready, session, starting, newChatMode, selectedAgentId, startSession]);
+  }, [
+    chatOpen,
+    ready,
+    session,
+    starting,
+    newChatMode,
+    selectedAgentId,
+    pendingContext,
+    startSession,
+  ]);
 
   useEffect(() => {
     if (mentionStart === null) return;
@@ -828,6 +841,10 @@ export function AgentChatPanel() {
       lines.push(`- account_id: ${active.account_id}`);
       lines.push(`- folder_id: ${active.folder_id}`);
       lines.push(`- thread_id: ${active.thread_id}`);
+      if (active.message_id_header) {
+        lines.push(`- message_id_header: ${active.message_id_header}`);
+      }
+      if (active.in_reply_to) lines.push(`- in_reply_to: ${active.in_reply_to}`);
       lines.push(`- from: ${active.from_name} <${active.from_addr}>`);
       if (active.to_addrs.length > 0) lines.push(`- to: ${active.to_addrs.join(", ")}`);
       if (active.cc_addrs.length > 0) lines.push(`- cc: ${active.cc_addrs.join(", ")}`);
@@ -1782,6 +1799,21 @@ export function AgentChatPanel() {
               )}
             </div>
 
+            {pendingContext && (
+              <div className="flex items-center justify-between gap-2 px-2.5 pt-2">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-ring)] bg-[var(--bg-selected)] px-2 py-1 text-[10px] font-medium text-[var(--espresso)]">
+                  <Mail className="w-3 h-3 shrink-0" /> Email context attached
+                </span>
+                <button
+                  type="button"
+                  onClick={clearPendingContext}
+                  aria-label="Remove attached email context"
+                  className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--bg-hover)]"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
             {pendingAttachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5 px-2.5 pt-2">
                 {pendingAttachments.map((att) => (
@@ -1895,7 +1927,9 @@ export function AgentChatPanel() {
                 rows={2}
                 placeholder={
                   ready
-                    ? "Ask about your mail... type @ to reference a mail"
+                    ? pendingContext
+                      ? "Ask about this email..."
+                      : "Ask about your mail... type @ to reference a mail"
                     : "Install an agent to start chatting..."
                 }
                 disabled={starting}

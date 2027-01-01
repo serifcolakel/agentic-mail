@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { AppLogo } from "../../components/AppLogo";
 import { BrandIcon } from "../../components/BrandIcon";
+import { AiActionsMenu } from "../../components/MailAiActions";
 import { Tooltip } from "../../components/Tooltip";
 import { tauriMailClient } from "../../providers/TauriMailClient";
 import { useMailStore } from "../../store/useMailStore";
@@ -259,6 +260,7 @@ export function ReadingPane() {
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
+            <AiActionsMenu messageId={activeMessage.id} detail={activeMessage} />
             <button
               onClick={() => openCompose({ replyTo: activeMessage })}
               className="px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-surface-strong)] border border-[var(--border-ring)] text-[var(--espresso)] flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"

@@ -18,6 +18,7 @@ vi.mock("../providers/TauriMailClient", () => ({
   },
 }));
 
+import { tauriMailClient } from "../providers/TauriMailClient";
 import { useAgentStore } from "./agentStore";
 
 describe("agentStore stream events", () => {
@@ -38,6 +39,7 @@ describe("agentStore stream events", () => {
       running: true,
       permissions: [],
       chatError: null,
+      pendingContext: null,
       tokenUsage: null,
       contextUsage: null,
       history: [],
@@ -97,6 +99,57 @@ describe("agentStore stream events", () => {
     expect(tools.every((t) => t.toolStatus === "completed")).toBe(true);
     const roles = msgs.map((m) => m.role);
     expect(roles).toEqual(["thought", "tool", "thought", "tool", "assistant"]);
+  });
+
+  it("attaches pending mail context to the next prompt and clears it", async () => {
+    vi.mocked(tauriMailClient.agentPrompt).mockClear();
+    useAgentStore.setState({
+      agents: [
+        {
+          id: "opencode",
+          name: "OpenCode",
+          description: "",
+          installed: true,
+          status: "ready",
+          version: null,
+          command: "opencode",
+          args: [],
+          install_method: "npm",
+          install_url: null,
+          custom: false,
+          error: null,
+        },
+      ],
+      selectedAgentId: "opencode",
+      pendingContext: "EMAIL CONTEXT",
+      messages: [],
+      running: false,
+      starting: false,
+      chatError: null,
+    } as never);
+
+    await useAgentStore.getState().sendPrompt("Summarize this");
+    expect(tauriMailClient.agentPrompt).toHaveBeenCalledWith(
+      "s1",
+      "Summarize this\n\nEMAIL CONTEXT",
+      [],
+    );
+    expect(useAgentStore.getState().pendingContext).toBeNull();
+  });
+
+  it("opens chat and rejects AI actions when no ready agent exists", async () => {
+    useAgentStore.setState({
+      agents: [],
+      selectedAgentId: null,
+      chatOpen: false,
+      pendingContext: null,
+      chatError: null,
+    } as never);
+    const ok = await useAgentStore.getState().attachMailContext("EMAIL CONTEXT");
+    expect(ok).toBe(false);
+    expect(useAgentStore.getState().chatOpen).toBe(true);
+    expect(useAgentStore.getState().pendingContext).toBe("EMAIL CONTEXT");
+    expect(useAgentStore.getState().chatError).toContain("ACP agent");
   });
 
   it("records manual permission decisions in the transcript", async () => {
