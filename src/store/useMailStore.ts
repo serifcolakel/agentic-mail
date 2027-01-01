@@ -27,6 +27,7 @@ export type SettingsTab =
   | "agents"
   | "appearance"
   | "storage"
+  | "updates"
   | "shortcuts"
   | "agent";
 

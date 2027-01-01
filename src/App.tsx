@@ -1,9 +1,10 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from "react-resizable-panels";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { CommandPalette } from "./components/CommandPalette";
 import { SplashScreen, WelcomeScreen } from "./components/SplashScreen";
+import { autoUpdateCheckEnabled, checkForUpdate } from "./lib/updater";
 import { StatusBanner } from "./components/StatusBanner";
 import { ComposeModal } from "./features/compose/ComposeModal";
 import { ScheduledModal } from "./features/compose/ScheduledModal";
@@ -40,6 +41,37 @@ export function App() {
     }, 10000);
     return () => window.clearInterval(id);
   }, [init]);
+
+  // Background update check (non-blocking).
+  useEffect(() => {
+    if (!autoUpdateCheckEnabled()) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      checkForUpdate()
+        .then((update) => {
+          if (cancelled) {
+            if (update) void update.close().catch(() => {});
+            return;
+          }
+          if (!update) return;
+          toast.info(`VeloxMail ${update.version} is available`, {
+            duration: 10000,
+            action: {
+              label: "Details",
+              onClick: () => {
+                void useMailStore.getState().openSettings("updates");
+              },
+            },
+          });
+          void update.close().catch(() => {});
+        })
+        .catch(() => {});
+    }, 6000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   // Native notification click → open the corresponding message.
   useEffect(() => {
