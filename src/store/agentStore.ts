@@ -308,8 +308,14 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       }
       activeAssistantId = null;
       activeThoughtId = null;
+      try {
+        localStorage.setItem(FAVORITE_AGENT_KEY, id);
+      } catch {
+        // storage unavailable
+      }
       set({
         selectedAgentId: id,
+        favoriteAgentId: id,
         session: null,
         running: false,
         permissions: [],
@@ -717,11 +723,24 @@ export const useAgentStore = create<AgentStore>((set, get) => {
           : (session.config_options ?? []).map((opt) =>
               opt.id === configId ? { ...opt, currentValue: value } : opt,
             );
-        set((s) =>
-          s.session?.session_id === session.session_id
-            ? { session: { ...s.session, config_options: nextOptions } }
-            : {},
-        );
+        const agentId = get().selectedAgentId;
+        set((s) => {
+          const base =
+            s.session?.session_id === session.session_id
+              ? { session: { ...s.session, config_options: nextOptions } }
+              : {};
+          if (!agentId) return base;
+          const favoriteConfigValues = {
+            ...s.favoriteConfigValues,
+            [`${agentId}:${configId}`]: value,
+          };
+          try {
+            localStorage.setItem(FAVORITE_CONFIG_KEY, JSON.stringify(favoriteConfigValues));
+          } catch {
+            // storage unavailable
+          }
+          return { ...base, favoriteConfigValues };
+        });
       } catch (err) {
         toast.error(`Could not change setting: ${err}`);
       }
