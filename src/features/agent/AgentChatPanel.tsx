@@ -1523,6 +1523,31 @@ export function AgentChatPanel() {
                     )}
                     <CopyButton text={message.text} label="Copy response" />
                   </div>
+                  {message.meta && (
+                    <div className="mt-1 flex flex-wrap items-center justify-end gap-1 text-[9px] text-[var(--text-muted)]">
+                      <span className="max-w-[220px] truncate rounded-md border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5">
+                        <span className="opacity-60">Agent:</span> {message.meta.agentName}
+                      </span>
+                      {message.meta.provider && (
+                        <span className="max-w-[180px] truncate rounded-md border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5">
+                          <span className="opacity-60">Provider:</span> {message.meta.provider}
+                        </span>
+                      )}
+                      {message.meta.model && (
+                        <span className="max-w-[220px] truncate rounded-md border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5">
+                          <span className="opacity-60">Model:</span> {message.meta.model}
+                        </span>
+                      )}
+                      {message.meta.details.map((detail, idx) => (
+                        <span
+                          key={`${detail.label}-${idx}`}
+                          className="max-w-[180px] truncate rounded-md border border-[var(--border-ring)] bg-[var(--bg-surface)] px-1.5 py-0.5"
+                        >
+                          <span className="opacity-60">{detail.label}:</span> {detail.value}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}

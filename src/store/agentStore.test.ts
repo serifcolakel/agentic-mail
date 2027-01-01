@@ -211,6 +211,59 @@ describe("agentStore stream events", () => {
     error: null,
   };
 
+  it("captures agent, model, provider, reasoning and mode on assistant messages", async () => {
+    await useAgentStore.getState().resetChat();
+    useAgentStore.setState({
+      agents: [readyAgent],
+      selectedAgentId: "opencode",
+      session: {
+        session_id: "s-meta",
+        resumed: false,
+        modes: {
+          currentModeId: "build",
+          availableModes: [{ id: "build", name: "Build" }],
+        },
+        config_options: [
+          {
+            id: "model",
+            name: "Model",
+            currentValue: "deepseek/deepseek-chat",
+            options: [{ value: "deepseek/deepseek-chat", name: "DeepSeek Chat" }],
+          },
+          {
+            id: "reasoning",
+            name: "Reasoning",
+            currentValue: "high",
+            options: [{ value: "high", name: "High" }],
+          },
+        ],
+        agent_capabilities: null,
+        session_meta: null,
+        mcp_enabled: true,
+      },
+      messages: [],
+      running: true,
+      chatError: null,
+    } as never);
+
+    useAgentStore.getState().handleEvent({
+      type: "update",
+      session_id: "s-meta",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "Hello" },
+      },
+    });
+    const msg = useAgentStore.getState().messages.find((m) => m.role === "assistant");
+    expect(msg?.meta?.agentName).toBe("OpenCode");
+    expect(msg?.meta?.provider).toBe("deepseek");
+    expect(msg?.meta?.model).toBe("DeepSeek Chat");
+    expect(msg?.meta?.details).toEqual([
+      { label: "Reasoning", value: "High" },
+      { label: "Mode", value: "Build" },
+    ]);
+  });
+
   it("resumes the saved session for the same email thread", async () => {
     vi.mocked(tauriMailClient.startAgentSession).mockReset();
     vi.mocked(tauriMailClient.startAgentSession).mockResolvedValue({

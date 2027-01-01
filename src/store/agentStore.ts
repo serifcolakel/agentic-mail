@@ -13,12 +13,26 @@ import type {
   AgentTokenUsage,
 } from "../types";
 
+export interface AgentMessageMetaItem {
+  label: string;
+  value: string;
+}
+
+export interface AgentMessageMeta {
+  agentId: string;
+  agentName: string;
+  provider?: string;
+  model?: string;
+  details: AgentMessageMetaItem[];
+}
+
 export interface AgentChatMessage {
   id: string;
   role: "user" | "assistant" | "thought" | "tool" | "system";
   text: string;
   createdAt?: number;
   streaming?: boolean;
+  meta?: AgentMessageMeta;
   toolCallId?: string;
   toolKind?: string;
   toolStatus?: string;
@@ -233,6 +247,7 @@ interface AgentStore {
 export const useAgentStore = create<AgentStore>((set, get) => {
   let applyingFavorites = false;
   let favoritesAppliedSessionId: string | null = null;
+  let currentTurnMeta: AgentMessageMeta | null = null;
 
   const waitUntilNotStarting = async () => {
     for (let i = 0; i < 300 && get().starting; i++) {
@@ -260,6 +275,50 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         : {}),
     });
     set({ history: readHistory(s.selectedAgentId) });
+  };
+
+  const buildMessageMeta = (): AgentMessageMeta => {
+    const s = get();
+    const agentId = s.selectedAgentId ?? "";
+    const agent = s.agents.find((a) => a.id === agentId);
+    const options = Array.isArray(s.session?.config_options) ? s.session.config_options : [];
+    let provider: string | undefined;
+    let model: string | undefined;
+    const details: AgentMessageMetaItem[] = [];
+
+    for (const opt of options) {
+      const raw = opt.currentValue?.trim();
+      if (!raw) continue;
+      const key = `${opt.category ?? ""} ${opt.name ?? ""} ${opt.id}`.toLowerCase();
+      const label = opt.name ?? opt.id;
+      const selected = (opt.options ?? []).find((o) => o.value === raw);
+      const display = selected?.name ?? raw;
+      if (key.includes("model")) {
+        if (raw.includes("/")) {
+          const [prefix, ...rest] = raw.split("/");
+          if (prefix && rest.length > 0) provider = prefix;
+        }
+        model = display;
+      } else if (key.includes("provider")) {
+        provider = display;
+      } else {
+        details.push({ label, value: display });
+      }
+    }
+
+    const modes = s.session?.modes;
+    if (modes?.currentModeId) {
+      const current = modes.availableModes?.find((m) => m.id === modes.currentModeId);
+      details.push({ label: "Mode", value: current?.name ?? modes.currentModeId });
+    }
+
+    return {
+      agentId,
+      agentName: agent?.name ?? (agentId || "Agent"),
+      provider,
+      model,
+      details,
+    };
   };
 
   return {
@@ -347,6 +406,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       }
       activeAssistantId = null;
       activeThoughtId = null;
+      currentTurnMeta = null;
       try {
         localStorage.setItem(FAVORITE_AGENT_KEY, id);
       } catch {
@@ -597,6 +657,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       }
       activeAssistantId = null;
       activeThoughtId = null;
+      currentTurnMeta = null;
       set({
         session: null,
         running: false,
@@ -612,6 +673,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
 
     startSession: async (agentId, opts = {}) => {
       favoritesAppliedSessionId = null;
+      currentTurnMeta = null;
       const existing = get().session;
       if (existing) {
         saveCurrent();
@@ -685,6 +747,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
 
       activeAssistantId = null;
       activeThoughtId = null;
+      currentTurnMeta = buildMessageMeta();
       set((s) => ({
         running: true,
         chatError: null,
@@ -1004,7 +1067,14 @@ export const useAgentStore = create<AgentStore>((set, get) => {
           return {
             messages: [
               ...s.messages,
-              { id, role: "assistant", text, streaming: true, createdAt: Date.now() },
+              {
+                id,
+                role: "assistant",
+                text,
+                streaming: true,
+                createdAt: Date.now(),
+                meta: currentTurnMeta ?? buildMessageMeta(),
+              },
             ],
           };
         });
