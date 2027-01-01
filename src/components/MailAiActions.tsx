@@ -12,6 +12,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { MAIL_AI_ACTIONS, type MailAiActionId, askAboutMail, runMailAiAction } from "../lib/mailAi";
+import { useAgentStore } from "../store/agentStore";
 import type { MessageDetail } from "../types";
 
 const ACTION_ICONS: Record<MailAiActionId, ReactNode> = {
@@ -36,7 +37,22 @@ export function AiActionsMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [continueExisting, setContinueExisting] = useState(true);
   const rootRef = useRef<HTMLDivElement>(null);
+  const mailKey = detail?.thread_id || detail?.id || messageId;
+  const selectedAgentId = useAgentStore((s) => s.selectedAgentId);
+  const history = useAgentStore((s) => s.history);
+  const activeMailKey = useAgentStore((s) => s.activeMailSession?.key ?? null);
+  const activeSessionId = useAgentStore((s) => s.session?.session_id ?? null);
+  const existing = Boolean(
+    (activeSessionId && activeMailKey === mailKey) ||
+      (selectedAgentId && history.some((r) => r.mailKey === mailKey)) ||
+      useAgentStore.getState().hasMailSession(mailKey),
+  );
+
+  useEffect(() => {
+    if (open) setContinueExisting(true);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -59,7 +75,9 @@ export function AiActionsMenu({
     if (busy) return;
     setOpen(false);
     setBusy(actionId);
-    const result = await runMailAiAction(messageId, actionId, detail ?? undefined);
+    const result = await runMailAiAction(messageId, actionId, detail ?? undefined, {
+      continueExisting: existing ? continueExisting : false,
+    });
     if (!result.ok) toast.error(result.error ?? "AI action failed");
     setBusy(null);
   };
@@ -68,7 +86,9 @@ export function AiActionsMenu({
     if (busy) return;
     setOpen(false);
     setBusy("ask");
-    const result = await askAboutMail(messageId, detail ?? undefined);
+    const result = await askAboutMail(messageId, detail ?? undefined, {
+      continueExisting: existing ? continueExisting : false,
+    });
     if (!result.ok) toast.error(result.error ?? "Could not open agent chat");
     setBusy(null);
   };
@@ -100,6 +120,29 @@ export function AiActionsMenu({
           <div className="px-2 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Mail Agent actions
           </div>
+          <label
+            className={`mx-1 mb-1 flex items-start gap-2 rounded-lg border border-[var(--border-ring)] px-2 py-1.5 ${
+              existing ? "cursor-pointer hover:bg-[var(--bg-hover)]" : "opacity-60"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={existing ? continueExisting : false}
+              disabled={!existing}
+              onChange={(e) => setContinueExisting(e.target.checked)}
+              className="mt-0.5 accent-[var(--accent)]"
+            />
+            <span className="min-w-0">
+              <span className="block text-[10.5px] font-medium text-[var(--text-primary)]">
+                Continue existing chat for this email
+              </span>
+              <span className="block text-[9.5px] text-[var(--text-muted)]">
+                {existing
+                  ? "Resume this email's previous session"
+                  : "No previous chat for this email — a new session starts"}
+              </span>
+            </span>
+          </label>
           {MAIL_AI_ACTIONS.map((action) => (
             <button
               key={action.id}

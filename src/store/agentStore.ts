@@ -36,12 +36,24 @@ export interface AgentPermissionRequest {
   options: AgentPermissionOption[];
 }
 
+export interface MailSessionMeta {
+  /** Stable key for the email conversation (thread id). */
+  key: string;
+  messageId: string;
+  threadId: string;
+  subject: string;
+}
+
 export interface ChatSessionRecord {
   id: string;
   agentId: string;
   title: string;
   updatedAt: number;
   messages: AgentChatMessage[];
+  mailKey?: string;
+  messageId?: string;
+  threadId?: string;
+  subject?: string;
 }
 
 let sequence = 0;
@@ -162,6 +174,7 @@ interface AgentStore {
   permissions: AgentPermissionRequest[];
   chatError: string | null;
   pendingContext: string | null;
+  activeMailSession: MailSessionMeta | null;
   history: ChatSessionRecord[];
   tokenUsage: AgentTokenUsage | null;
   contextUsage: AgentContextUsage | null;
@@ -174,8 +187,18 @@ interface AgentStore {
   selectAgent: (id: string) => void;
   openChat: (agentId?: string) => void;
   closeChat: () => void;
-  attachMailContext: (context: string) => Promise<boolean>;
-  sendMailAction: (prompt: string, context: string) => Promise<boolean>;
+  attachMailContext: (
+    context: string,
+    mail?: MailSessionMeta,
+    options?: { continueExisting?: boolean },
+  ) => Promise<boolean>;
+  sendMailAction: (
+    prompt: string,
+    context: string,
+    mail?: MailSessionMeta,
+    options?: { continueExisting?: boolean },
+  ) => Promise<boolean>;
+  hasMailSession: (mailKey: string) => boolean;
   clearPendingContext: () => void;
   toggleFavoriteAgent: (id: string) => void;
   toggleFavoriteConfigValue: (agentId: string, configId: string, value: string) => void;
@@ -186,7 +209,12 @@ interface AgentStore {
   resetChat: () => Promise<void>;
   startSession: (
     agentId: string,
-    opts?: { fresh?: boolean; resumeId?: string; prefill?: AgentChatMessage[] },
+    opts?: {
+      fresh?: boolean;
+      resumeId?: string;
+      prefill?: AgentChatMessage[];
+      mail?: MailSessionMeta | null;
+    },
   ) => Promise<boolean>;
   sendPrompt: (
     text: string,
@@ -215,12 +243,21 @@ export const useAgentStore = create<AgentStore>((set, get) => {
   const saveCurrent = () => {
     const s = get();
     if (!s.session || !s.selectedAgentId) return;
+    const mail = s.activeMailSession;
     saveHistoryRecord(s.selectedAgentId, {
       id: s.session.session_id,
       agentId: s.selectedAgentId,
-      title: titleFromMessages(s.messages),
+      title: mail?.subject?.trim() || titleFromMessages(s.messages),
       updatedAt: Date.now(),
       messages: s.messages,
+      ...(mail
+        ? {
+            mailKey: mail.key,
+            messageId: mail.messageId,
+            threadId: mail.threadId,
+            subject: mail.subject,
+          }
+        : {}),
     });
     set({ history: readHistory(s.selectedAgentId) });
   };
@@ -240,6 +277,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     permissions: [],
     chatError: null,
     pendingContext: null,
+    activeMailSession: null,
     history: [],
     tokenUsage: null,
     contextUsage: null,
@@ -304,6 +342,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     selectAgent: (id) => {
       const current = get().session;
       if (current) {
+        saveCurrent();
         void tauriMailClient.agentStopSession(current.session_id).catch(() => {});
       }
       activeAssistantId = null;
@@ -317,6 +356,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         selectedAgentId: id,
         favoriteAgentId: id,
         session: null,
+        activeMailSession: null,
         running: false,
         permissions: [],
         chatError: null,
@@ -335,7 +375,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
 
     closeChat: () => set({ chatOpen: false, pendingContext: null }),
 
-    attachMailContext: async (context) => {
+    attachMailContext: async (context, mail, options) => {
       set({ chatOpen: true, chatError: null, pendingContext: context });
       if (get().agents.length === 0) await get().loadAgents();
       const agentId = get().selectedAgentId;
@@ -349,15 +389,48 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         return false;
       }
       if (get().starting) await waitUntilNotStarting();
-      if (!get().session) {
-        const started = await get().startSession(agentId, { fresh: true });
-        if (!started) return false;
+      const continueExisting = options?.continueExisting ?? true;
+      const s = get();
+
+      if (!mail) {
+        if (!s.session) {
+          const started = await get().startSession(agentId, { fresh: true });
+          if (!started) return false;
+        }
+        return true;
       }
-      return true;
+
+      const activeMatches = Boolean(
+        s.session && s.selectedAgentId === agentId && s.activeMailSession?.key === mail.key,
+      );
+      if (continueExisting && activeMatches) return true;
+
+      if (continueExisting) {
+        const record = readHistory(agentId)
+          .filter((r) => r.mailKey === mail.key)
+          .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        if (record) {
+          const resumed = await get().startSession(agentId, {
+            resumeId: record.id,
+            prefill: record.messages,
+            mail,
+          });
+          if (resumed) return true;
+          // Resume failed (agent may not support session resume): keep the
+          // transcript visible in a fresh session bound to the same mail.
+          return get().startSession(agentId, {
+            fresh: true,
+            prefill: record.messages,
+            mail,
+          });
+        }
+      }
+
+      return get().startSession(agentId, { fresh: true, mail });
     },
 
-    sendMailAction: async (prompt, context) => {
-      const attached = await get().attachMailContext(context);
+    sendMailAction: async (prompt, context, mail, options) => {
+      const attached = await get().attachMailContext(context, mail, options);
       if (!attached) return false;
       if (get().running) {
         set({
@@ -368,6 +441,17 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       }
       await get().sendPrompt(prompt);
       return !get().chatError;
+    },
+
+    hasMailSession: (mailKey) => {
+      const s = get();
+      if (s.session && s.activeMailSession?.key === mailKey) return true;
+      const agentId = s.selectedAgentId;
+      if (!agentId) return false;
+      return (
+        s.history.some((r) => r.mailKey === mailKey) ||
+        readHistory(agentId).some((r) => r.mailKey === mailKey)
+      );
     },
 
     clearPendingContext: () => set({ pendingContext: null }),
@@ -452,14 +536,29 @@ export const useAgentStore = create<AgentStore>((set, get) => {
     },
 
     restoreHistory: async (record) => {
-      set({ selectedAgentId: record.agentId, permissions: [], chatError: null });
+      const mail = record.mailKey
+        ? {
+            key: record.mailKey,
+            messageId: record.messageId ?? "",
+            threadId: record.threadId ?? record.mailKey,
+            subject: record.subject ?? record.title,
+          }
+        : null;
+      set({
+        selectedAgentId: record.agentId,
+        permissions: [],
+        chatError: null,
+        activeMailSession: mail,
+      });
       const ok = await get().startSession(record.agentId, {
         resumeId: record.id,
         prefill: record.messages,
+        mail,
       });
       if (!ok) {
         set({
           messages: record.messages,
+          activeMailSession: mail,
           chatError: get().chatError ?? "Could not resume session; showing saved transcript.",
         });
       }
@@ -476,6 +575,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         set({
           history: list,
           session: null,
+          activeMailSession: null,
           running: false,
           permissions: [],
           messages: [],
@@ -488,6 +588,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
 
     resetChat: async () => {
       const s = get();
+      if (s.session) saveCurrent();
       if (s.selectedAgentId) {
         localStorage.removeItem(`velox_agent_session_${s.selectedAgentId}`);
       }
@@ -503,6 +604,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         messages: [],
         chatError: null,
         pendingContext: null,
+        activeMailSession: null,
         tokenUsage: null,
         contextUsage: null,
       });
@@ -512,6 +614,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
       favoritesAppliedSessionId = null;
       const existing = get().session;
       if (existing) {
+        saveCurrent();
         await tauriMailClient.agentStopSession(existing.session_id).catch(() => {});
       }
       activeAssistantId = null;
@@ -520,6 +623,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
         starting: true,
         chatError: null,
         session: null,
+        activeMailSession: opts.mail ?? null,
         running: false,
         permissions: [],
         messages: [],
@@ -540,6 +644,7 @@ export const useAgentStore = create<AgentStore>((set, get) => {
           starting: false,
           session,
           selectedAgentId: agentId,
+          activeMailSession: opts.mail ?? null,
           agentsError: null,
           messages: [
             ...(opts.prefill ?? []),

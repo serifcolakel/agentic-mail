@@ -1,5 +1,5 @@
 import { tauriMailClient } from "../providers/TauriMailClient";
-import { useAgentStore } from "../store/agentStore";
+import { type MailSessionMeta, useAgentStore } from "../store/agentStore";
 import type { MessageDetail } from "../types";
 
 export type MailAiActionId =
@@ -50,6 +50,19 @@ export const MAIL_AI_ACTIONS: MailAiActionDef[] = [
   },
 ];
 
+export interface MailAiRunOptions {
+  continueExisting?: boolean;
+}
+
+export function mailSessionMeta(message: MessageDetail): MailSessionMeta {
+  return {
+    key: message.thread_id || message.id,
+    messageId: message.id,
+    threadId: message.thread_id,
+    subject: message.subject,
+  };
+}
+
 export function buildMailContext(message: MessageDetail, maxBody = 8000): string {
   const lines: string[] = [];
   lines.push(
@@ -93,13 +106,16 @@ export async function runMailAiAction(
   messageId: string,
   actionId: MailAiActionId,
   detail?: MessageDetail,
+  options?: MailAiRunOptions,
 ): Promise<MailAiRunResult> {
   const action = MAIL_AI_ACTIONS.find((a) => a.id === actionId);
   if (!action) return { ok: false, error: "Unknown AI action" };
   try {
     const message = detail ?? (await tauriMailClient.getMessage(messageId));
     const context = buildMailContext(message);
-    const ok = await useAgentStore.getState().sendMailAction(action.prompt, context);
+    const ok = await useAgentStore
+      .getState()
+      .sendMailAction(action.prompt, context, mailSessionMeta(message), options);
     return ok
       ? { ok: true }
       : { ok: false, error: useAgentStore.getState().chatError ?? "Could not start agent" };
@@ -112,11 +128,14 @@ export async function runMailAiAction(
 export async function askAboutMail(
   messageId: string,
   detail?: MessageDetail,
+  options?: MailAiRunOptions,
 ): Promise<MailAiRunResult> {
   try {
     const message = detail ?? (await tauriMailClient.getMessage(messageId));
     const context = buildMailContext(message);
-    const ok = await useAgentStore.getState().attachMailContext(context);
+    const ok = await useAgentStore
+      .getState()
+      .attachMailContext(context, mailSessionMeta(message), options);
     return ok
       ? { ok: true }
       : { ok: false, error: useAgentStore.getState().chatError ?? "Could not open agent chat" };

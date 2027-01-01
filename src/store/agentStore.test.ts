@@ -196,6 +196,127 @@ describe("agentStore stream events", () => {
     expect(useAgentStore.getState().session?.config_options?.[0]?.currentValue).toBe("deepseek");
   });
 
+  const readyAgent = {
+    id: "opencode",
+    name: "OpenCode",
+    description: "",
+    installed: true,
+    status: "ready",
+    version: null,
+    command: "opencode",
+    args: [],
+    install_method: "npm",
+    install_url: null,
+    custom: false,
+    error: null,
+  };
+
+  it("resumes the saved session for the same email thread", async () => {
+    vi.mocked(tauriMailClient.startAgentSession).mockReset();
+    vi.mocked(tauriMailClient.startAgentSession).mockResolvedValue({
+      session_id: "s-resumed",
+      resumed: true,
+      modes: null,
+      config_options: null,
+      agent_capabilities: null,
+      session_meta: null,
+      mcp_enabled: true,
+    });
+    localStorage.setItem(
+      "velox_agent_history_opencode",
+      JSON.stringify([
+        {
+          id: "old-mail-session",
+          agentId: "opencode",
+          title: "Invoice",
+          updatedAt: 10,
+          messages: [{ id: "m1", role: "user", text: "Summarize" }],
+          mailKey: "thread-1",
+          messageId: "msg-1",
+          threadId: "thread-1",
+          subject: "Invoice",
+        },
+      ]),
+    );
+    useAgentStore.setState({
+      agents: [readyAgent],
+      selectedAgentId: "opencode",
+      session: null,
+      activeMailSession: null,
+      history: [],
+      chatOpen: false,
+      pendingContext: null,
+      chatError: null,
+      starting: false,
+      running: false,
+      favoriteAgentId: null,
+      favoriteConfigValues: {},
+    } as never);
+
+    const ok = await useAgentStore
+      .getState()
+      .attachMailContext(
+        "EMAIL CTX",
+        { key: "thread-1", messageId: "msg-1", threadId: "thread-1", subject: "Invoice" },
+        { continueExisting: true },
+      );
+    expect(ok).toBe(true);
+    expect(tauriMailClient.startAgentSession).toHaveBeenCalledWith(
+      "opencode",
+      undefined,
+      "old-mail-session",
+    );
+    expect(useAgentStore.getState().activeMailSession?.key).toBe("thread-1");
+    expect(useAgentStore.getState().pendingContext).toBe("EMAIL CTX");
+  });
+
+  it("keeps per-email sessions separate but reuses the active one", async () => {
+    vi.mocked(tauriMailClient.startAgentSession).mockReset();
+    vi.mocked(tauriMailClient.startAgentSession).mockResolvedValue({
+      session_id: "s-new",
+      resumed: false,
+      modes: null,
+      config_options: null,
+      agent_capabilities: null,
+      session_meta: null,
+      mcp_enabled: true,
+    });
+    const mail = { key: "thread-1", messageId: "msg-1", threadId: "thread-1", subject: "Invoice" };
+    useAgentStore.setState({
+      agents: [readyAgent],
+      selectedAgentId: "opencode",
+      session: {
+        session_id: "s-active",
+        resumed: false,
+        modes: null,
+        config_options: null,
+        agent_capabilities: null,
+        session_meta: null,
+        mcp_enabled: true,
+      },
+      activeMailSession: mail,
+      history: [],
+      messages: [],
+      chatOpen: true,
+      pendingContext: null,
+      chatError: null,
+      starting: false,
+      running: false,
+      favoriteAgentId: null,
+      favoriteConfigValues: {},
+    } as never);
+
+    await useAgentStore.getState().attachMailContext("ctx", mail, { continueExisting: true });
+    expect(tauriMailClient.startAgentSession).not.toHaveBeenCalled();
+
+    await useAgentStore.getState().attachMailContext("ctx", mail, { continueExisting: false });
+    expect(tauriMailClient.startAgentSession).toHaveBeenCalledWith(
+      "opencode",
+      undefined,
+      undefined,
+    );
+  });
+
   it("records manual permission decisions in the transcript", async () => {
     useAgentStore.setState({
       permissions: [
